@@ -19,5 +19,6 @@ jobs:
     if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
     uses: Timonso-1/workflows/.github/workflows/dependabot-automerge.yml@main
     permissions:
+      actions: write
       contents: write
       pull-requests: write
