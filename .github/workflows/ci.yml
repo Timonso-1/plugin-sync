@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    uses: Timonso-1/workflows/.github/workflows/node.yml@main
+
+  automerge:
+    needs: [ci]
+    if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
+    uses: Timonso-1/workflows/.github/workflows/dependabot-automerge.yml@main
+    permissions:
+      contents: write
+      pull-requests: write
