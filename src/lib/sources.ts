@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import type { PluginRow } from "./db";
-import { splitList } from "./util";
+import { safeJarName, splitList } from "./util";
 
 const USER_AGENT = "Timonso-1/plugin-sync";
+const TIMEOUT_MS = 2 * 60_000;
 
 export interface ResolvedRelease {
   version: string;
@@ -14,13 +16,33 @@ export function resolveLatest(plugin: PluginRow): Promise<ResolvedRelease> {
 }
 
 async function fetchOk(url: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(url, { ...init, cache: "no-store" });
+  let response: Response;
+  try {
+    response = await fetch(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
+  } catch (error) {
+    const reason = error instanceof Error && error.name === "TimeoutError" ? "Zeitüberschreitung" : "nicht erreichbar";
+    throw new Error(`${new URL(url).host}: ${reason}`);
+  }
+  if ((response.status === 403 || response.status === 429) && response.headers.get("x-ratelimit-remaining") === "0") {
+    throw new Error(`${new URL(url).host}: Anfragelimit erreicht, nächster Versuch beim nächsten Check`);
+  }
   if (!response.ok) throw new Error(`${response.status} ${response.statusText} bei ${url}`);
   return response;
 }
 
-async function toBuffer(response: Response): Promise<Buffer> {
-  return Buffer.from(await response.arrayBuffer());
+/** Lädt die Datei und vergleicht sie mit der Prüfsumme der Quelle, falls es eine gibt. */
+async function download(response: Response, algorithm: "sha256" | "sha512", expected?: string | null): Promise<Buffer> {
+  const data = Buffer.from(await response.arrayBuffer());
+  if (expected && createHash(algorithm).update(data).digest("hex") !== expected.toLowerCase()) {
+    throw new Error("Prüfsumme der heruntergeladenen Datei stimmt nicht");
+  }
+  return data;
+}
+
+function jarName(value: string): string {
+  const name = safeJarName(value);
+  if (!name) throw new Error(`Ungültiger Dateiname in der Quelle: ${value.slice(0, 100)}`);
+  return name;
 }
 
 // --- GitHub Releases ---
@@ -28,6 +50,8 @@ async function toBuffer(response: Response): Promise<Buffer> {
 interface GithubAsset {
   id: number;
   name: string;
+  /** Format "sha256:...", fehlt bei älteren Assets. */
+  digest?: string | null;
 }
 
 interface GithubRelease {
@@ -70,13 +94,15 @@ async function latestGithub(plugin: PluginRow): Promise<ResolvedRelease> {
 
   return {
     version: release.tag_name,
-    fileName: asset.name,
+    fileName: jarName(asset.name),
     // Asset-Endpunkt statt browser_download_url, damit private Repos mit Token funktionieren
     download: async () =>
-      toBuffer(
+      download(
         await fetchOk(`https://api.github.com/repos/${plugin.ref}/releases/assets/${asset.id}`, {
           headers: githubHeaders("application/octet-stream"),
         }),
+        "sha256",
+        asset.digest?.startsWith("sha256:") ? asset.digest.slice(7) : null,
       ),
   };
 }
@@ -87,6 +113,7 @@ interface ModrinthFile {
   url: string;
   filename: string;
   primary: boolean;
+  hashes?: { sha512?: string };
 }
 
 interface ModrinthVersion {
@@ -123,7 +150,8 @@ async function latestModrinth(plugin: PluginRow): Promise<ResolvedRelease> {
 
   return {
     version: latest.version_number,
-    fileName: file.filename,
-    download: async () => toBuffer(await fetchOk(file.url, { headers: { "User-Agent": USER_AGENT } })),
+    fileName: jarName(file.filename),
+    download: async () =>
+      download(await fetchOk(file.url, { headers: { "User-Agent": USER_AGENT } }), "sha512", file.hashes?.sha512),
   };
 }

@@ -120,6 +120,7 @@ export default function DeployForm({ servers }: { servers: { id: number; name: s
                     )}
                   </div>
                   {result.error && <p className="text-danger small">{result.error}</p>}
+                  {result.notice && <p className="muted small">{result.notice}</p>}
                   {result.outcomes.map((outcome) => (
                     <div key={outcome.plugin} className="result-row">
                       <span>{outcome.plugin}</span>

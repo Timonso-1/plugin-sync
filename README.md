@@ -6,16 +6,21 @@ Dateinamens.
 
 ## Funktionen
 
-- **Deploy**: JARs hochladen, Server auswählen, alte Version löschen, neue hochladen, optional Neustart
-- **Auto-Update**: GitHub Releases (auch private Repos mit Token) und Modrinth, Intervall per `UPDATE_INTERVAL_MINUTES`
-- **Verlauf**: jede Aktion pro Server und Plugin
+- **Deploy**: JARs hochladen, Server auswählen, alte Version sichern und ersetzen, optional Neustart
+- **Auto-Update**: GitHub Releases (auch private Repos mit Token) und Modrinth, Intervall per `UPDATE_INTERVAL_MINUTES`,
+  auf Wunsch sofort per GitHub-Webhook. Der Versionsstand wird pro Server geführt.
+- **Rollback**: die letzten Versionen jedes Plugins liegen auf dem Server und lassen sich im Verlauf zurückspielen
+- **Bestand**: Gegenüberstellung, welches Plugin in welcher Version auf welchem Server liegt
+- **Verlauf**: jede Aktion pro Server und Plugin, mit Filter
+- **Benachrichtigung**: Updates und neue Fehler optional per Discord-Webhook
 - **Login**: GitHub oder Discord, nur Accounts aus `ALLOWED_USERS`
 
 ## Voraussetzungen
 
-- Node.js 20 oder neuer
+- Node.js 22 oder neuer
 - MySQL 8 oder MariaDB 10.6+ (Tabellen werden beim ersten Zugriff automatisch angelegt)
-- Pelican **Client**-API-Key (Konto -> API-Schlüssel), kein Application-Key
+- Pelican **Client**-API-Key (Konto -> API-Schlüssel), kein Application-Key. Das Konto braucht auf den Servern
+  Rechte zum Lesen, Erstellen, Ändern und Löschen von Dateien sowie zum Neustarten.
 
 ## Lokal starten
 
@@ -41,12 +46,47 @@ OAuth-Callback-URLs:
 
 "Nur stabile Releases" überspringt Beta- und Alpha-Versionen (Modrinth) bzw. Pre-Releases (GitHub).
 
+Prüfsummen von Modrinth und GitHub werden vor dem Verteilen verglichen.
+
+## So läuft ein Austausch ab
+
+1. Die alte JAR wird nach `/.pluginsync-backups` auf dem Server verschoben.
+2. Die neue JAR wird hochgeladen, danach werden Name und Größe auf dem Server geprüft.
+3. Scheitert ein Schritt, kommt die alte JAR zurück an ihren Platz.
+4. Läuft der Server, wird er einmal neu gestartet. Ausgeschaltete Server bleiben aus.
+
+Pro Plugin und Server bleiben `BACKUPS_PER_PLUGIN` alte Versionen erhalten. Nach einem Rollback rollt das Auto-Update die
+verworfene Version auf diesem Server nicht erneut aus, erst die nächste. "Aktualisieren" beim Plugin hebt das auf.
+
+## GitHub-Webhook (optional)
+
+Damit ein neues Release sofort verteilt wird, im Plugin-Repo unter Settings -> Webhooks anlegen:
+
+- Payload URL: `https://<deine-domain>/api/webhooks/github`
+- Content type: `application/json`
+- Secret: derselbe Wert wie `GITHUB_WEBHOOK_SECRET`
+- Events: nur "Releases"
+
+Hängt eine CI die JAR erst nach dem Veröffentlichen an, findet der Webhook noch keine Datei. Dann übernimmt der nächste
+reguläre Check.
+
+## Tests
+
+```bash
+npm test                                                        # ohne Datenbank
+TEST_DATABASE_URL=mysql://user:pw@127.0.0.1:3306/test npm test  # mit Deploy, Rollback und Updates
+```
+
+Die Tests löschen alle Tabellen in der angegebenen Datenbank. Pelican und Wings werden nachgebildet.
+
 ## Deploy mit Coolify
 
 - Build Pack: Dockerfile
 - MySQL als eigene Ressource in Coolify anlegen und deren interne URL als `DATABASE_URL` setzen
 - Umgebungsvariablen aus `.env.example` setzen, zusätzlich `AUTH_URL=https://<deine-domain>`
 - Callback-URLs in GitHub und Discord auf die Domain umstellen
+- Healthcheck: `/api/health` (im Dockerfile bereits eingetragen)
+- Nur eine Instanz betreiben, die Sperre gegen parallele Deploys gilt pro Prozess
 
 ## Hinweise
 

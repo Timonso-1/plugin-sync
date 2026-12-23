@@ -4,6 +4,7 @@
 // und je nach Auflösung (CJS-Build) fehlt dort die "use client"-Direktive, was in
 // Server Components zu "createContext only works in Client Components" führt.
 export {
+  Boxes,
   Check,
   ChevronDown,
   ChevronRight,
@@ -15,6 +16,7 @@ export {
   LogOut,
   PackageCheck,
   PanelLeft,
+  Pencil,
   Plus,
   Power,
   Puzzle,
@@ -24,6 +26,7 @@ export {
   ShieldCheck,
   Trash2,
   TriangleAlert,
+  Undo2,
   Upload,
   X,
 } from "lucide-react";

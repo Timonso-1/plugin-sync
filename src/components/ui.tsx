@@ -48,7 +48,7 @@ export function Badge({ tone = "neutral", children }: { tone?: Tone; children: R
 }
 
 const STATUS: Record<string, { tone: Tone; label: string }> = {
-  success: { tone: "success", label: "Ersetzt" },
+  success: { tone: "success", label: "Installiert" },
   skipped: { tone: "warning", label: "Übersprungen" },
   error: { tone: "danger", label: "Fehler" },
 };

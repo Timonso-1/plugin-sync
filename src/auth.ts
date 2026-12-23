@@ -15,5 +15,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (!account) return false;
       return allowedUsers.has(`${account.provider}:${account.providerAccountId}`);
     },
+    // Wer aus ALLOWED_USERS entfernt wird, verliert den Zugriff sofort und nicht erst mit Ablauf der Sitzung
+    jwt({ token, account }) {
+      if (account) token.accountKey = `${account.provider}:${account.providerAccountId}`;
+      return typeof token.accountKey === "string" && allowedUsers.has(token.accountKey) ? token : null;
+    },
   },
 });
