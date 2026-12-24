@@ -5,7 +5,7 @@ import { BackupTable } from "@/components/backup-table";
 import { DeploymentTable } from "@/components/deployment-table";
 import { LoaderCircle, Upload } from "@/components/icons";
 import { RowMenu } from "@/components/row-menu";
-import { Badge, Card, Empty, PageHeader, type Tone } from "@/components/ui";
+import { Badge, Card, Empty, PageHeader } from "@/components/ui";
 import { getServer, listAssignments, listBackups, listDeployments, listPlugins, type ServerRow } from "@/lib/db";
 import { readInstalled } from "@/lib/inventory";
 import { inspectPlugins, type PluginInfo } from "@/lib/plugin-health";
@@ -17,6 +17,7 @@ import { RestartServer, serverMenu } from "../server-menu";
 import DetailsTab from "./details-tab";
 import OverviewTab from "./overview-tab";
 import PluginsTab from "./plugins-tab";
+import { describeState } from "./state";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Server" };
@@ -27,13 +28,6 @@ const MAX_LOG_BYTES = 5 * 1024 * 1024;
 const TABS = { overview: "Übersicht", plugins: "Plugins", history: "Verlauf", backups: "Backups", details: "Details" } as const;
 type Tab = keyof typeof TABS;
 const isTab = (value: unknown): value is Tab => typeof value === "string" && Object.hasOwn(TABS, value);
-
-const STATES: Record<string, { label: string; tone: Tone }> = {
-  running: { label: "Läuft", tone: "success" },
-  starting: { label: "Startet", tone: "warning" },
-  stopping: { label: "Stoppt", tone: "warning" },
-  offline: { label: "Offline", tone: "neutral" },
-};
 
 export default async function ServerPage({
   params,
@@ -60,7 +54,7 @@ export default async function ServerPage({
         title={server.name}
         subtitle={
           <Suspense fallback="Frage Pelican...">
-            <Summary overview={overview} />
+            <Summary overview={overview} short={tab === "overview"} />
           </Suspense>
         }
         aside={
@@ -151,15 +145,19 @@ async function loadPlugins(server: ServerRow): Promise<PluginInfo[] | string> {
   }
 }
 
-async function Summary({ overview }: { overview: Promise<ServerOverview> }) {
-  const { status, software, ping } = await overview;
-  if (!status) return <Badge tone="danger">Pelican nicht erreichbar</Badge>;
-  const state = STATES[status.state] ?? { label: status.state, tone: "neutral" as const };
+/** In der Übersicht stehen Status und Version schon in den Kacheln. */
+async function Summary({ overview, short }: { overview: Promise<ServerOverview>; short: boolean }) {
+  const { status, software, details } = await overview;
+  const state = describeState(status);
   return (
     <span className="summary">
-      <Badge tone={state.tone}>{state.label}</Badge>
-      {software && <span>{software.label}</span>}
-      {ping && <span>{ping.max === null ? `${ping.online} Spieler` : `${ping.online} von ${ping.max} Spielern`}</span>}
+      {!short && <Badge tone={state.tone}>{state.label}</Badge>}
+      {!short && software && <span>{software.label}</span>}
+      {details?.address ? (
+        <span className="mono">{`${details.address.host}:${details.address.port}`}</span>
+      ) : (
+        short && <span>Keine Adresse bekannt</span>
+      )}
     </span>
   );
 }

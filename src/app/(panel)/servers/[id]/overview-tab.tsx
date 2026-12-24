@@ -7,6 +7,7 @@ import { needsAttention, type PluginInfo } from "@/lib/plugin-health";
 import type { ServerOverview } from "@/lib/server-overview";
 import { formatRelative } from "@/lib/util";
 import { PluginStateBadge } from "./plugin-state";
+import Stats from "./stats";
 import Usage from "./usage";
 
 const SHOWN = 5;
@@ -24,6 +25,7 @@ export default function OverviewTab({
 }) {
   return (
     <>
+      <Stats overview={overview} plugins={plugins} />
       <Suspense fallback={<Card title="Auslastung">Frage Pelican...</Card>}>
         <LoadedUsage serverId={serverId} overview={overview} />
       </Suspense>
