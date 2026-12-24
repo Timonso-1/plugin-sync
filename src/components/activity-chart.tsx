@@ -50,25 +50,28 @@ export function ActivityChart({ data }: { data: DailyActivity[] }) {
             <span className="swatch is-error" /> Fehler
           </li>
         </ul>
-        <table className="sr-only">
-          <caption>Aktionen pro Tag</caption>
-          <thead>
-            <tr>
-              <th scope="col">Tag</th>
-              <th scope="col">Erfolgreich</th>
-              <th scope="col">Fehler</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map((entry) => (
-              <tr key={entry.day}>
-                <th scope="row">{label(long, entry.day)}</th>
-                <td>{entry.success}</td>
-                <td>{entry.error}</td>
+        {/* Der Rahmen ist nötig: Eine Tabelle lässt sich selbst nicht kleiner machen als ihr Inhalt */}
+        <div className="sr-only">
+          <table>
+            <caption>Aktionen pro Tag</caption>
+            <thead>
+              <tr>
+                <th scope="col">Tag</th>
+                <th scope="col">Erfolgreich</th>
+                <th scope="col">Fehler</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {data.map((entry) => (
+                <tr key={entry.day}>
+                  <th scope="row">{label(long, entry.day)}</th>
+                  <td>{entry.success}</td>
+                  <td>{entry.error}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
     </Card>
   );

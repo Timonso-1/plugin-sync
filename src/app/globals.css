@@ -231,7 +231,7 @@ img { display: block; }
 }
 .icon-btn:hover { background: var(--hover); color: var(--text); }
 
-.content { padding: 24px 28px 40px; width: 100%; max-width: 1480px; }
+.content { padding: 24px 28px 40px; width: 100%; max-width: 1840px; margin-inline: auto; }
 
 /* ---------- Seitenkopf & Statistiken ---------- */
 
@@ -946,7 +946,7 @@ a.list-title { text-decoration: none; }
 .tabs a[aria-current] { border-color: var(--accent); color: var(--text); font-weight: 500; }
 .tabs a:focus-visible { outline-offset: -2px; }
 .summary { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 4px; }
-.grid-half { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.grid-half { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 1000px) {
   .grid-half { grid-template-columns: minmax(0, 1fr); }
 }
