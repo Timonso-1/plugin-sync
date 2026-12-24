@@ -5,7 +5,7 @@ import { ActionButton } from "@/components/action-button";
 import { SubmitButton } from "@/components/submit-button";
 import { Alert, Badge, Card, Empty, PageHeader } from "@/components/ui";
 import { listServers } from "@/lib/db";
-import { listPelicanServers, serverState, type PelicanServer } from "@/lib/pelican";
+import { listPelicanServers, serverStatus, type PelicanServer } from "@/lib/pelican";
 import { requireUser } from "@/lib/session";
 import { errorMessage } from "@/lib/util";
 import AddServerForm from "./add-server-form";
@@ -46,6 +46,7 @@ export default async function ServersPage() {
                     <div className="list-main">
                       <div className="list-title">
                         {server.name}
+                        {Boolean(server.canary) && <Badge tone="info">Testserver zuerst</Badge>}
                         <Suspense fallback={<Badge>Status...</Badge>}>
                           <StateBadge pelicanId={server.pelican_id} />
                         </Suspense>
@@ -53,6 +54,8 @@ export default async function ServersPage() {
                       <div className="list-sub">
                         <span className="mono">{server.pelican_id}</span> · {server.plugin_dir}
                         {!server.auto_restart && " · kein automatischer Neustart"}
+                        {server.window_start && ` · Updates ${server.window_start} bis ${server.window_end}`}
+                        {Boolean(server.only_empty) && " · nur ohne Spieler"}
                       </div>
                     </div>
                     <div className="row-actions">
@@ -125,7 +128,10 @@ const STATES: Record<string, { tone: "success" | "warning" | "neutral"; label: s
 };
 
 async function StateBadge({ pelicanId }: { pelicanId: string }) {
-  const state = await serverState(pelicanId).catch(() => null);
+  const state = await serverStatus(pelicanId).then(
+    (status) => status.state,
+    () => null,
+  );
   if (state === null) return <Badge tone="danger">Nicht erreichbar</Badge>;
   const { tone, label } = STATES[state] ?? { tone: "neutral" as const, label: state };
   return <Badge tone={tone}>{label}</Badge>;

@@ -66,7 +66,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams: 
             </select>
             <select name="status" defaultValue={filter.status ?? ""} aria-label="Status">
               <option value="">Jeder Status</option>
-              <option value="success">Installiert</option>
+              <option value="success">Erfolgreich</option>
               <option value="skipped">Übersprungen</option>
               <option value="error">Fehler</option>
             </select>
@@ -84,7 +84,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams: 
                   <div className="list-main">
                     <div className="list-title">
                       {entry.plugin_name}
-                      <StatusBadge status={entry.status} />
+                      <StatusBadge status={entry.status} action={entry.action} />
                       {entry.trigger === "auto" && <Badge tone="info">Auto</Badge>}
                     </div>
                     <div className="list-sub">

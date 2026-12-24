@@ -72,7 +72,7 @@ export default async function DashboardPage() {
                     <div className="list-main">
                       <div className="list-title">
                         {entry.plugin_name}
-                        <StatusBadge status={entry.status} />
+                        <StatusBadge status={entry.status} action={entry.action} />
                         {entry.trigger === "auto" && <Badge tone="info">Auto</Badge>}
                       </div>
                       <div className="list-sub">

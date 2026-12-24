@@ -1,6 +1,5 @@
-import { after } from "next/server";
 import { listPlugins } from "@/lib/db";
-import { runUpdateCheck } from "@/lib/updater";
+import { enqueueUpdateCheck } from "@/lib/updater";
 import { verifyGithubSignature } from "@/lib/webhook";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +34,7 @@ export async function POST(request: Request) {
     .map((plugin) => plugin.id);
   if (!pluginIds.length) return Response.json({ status: "ignored" });
 
-  // GitHub bricht nach 10 Sekunden ab, der Deploy läuft deshalb nach der Antwort weiter
-  after(() => runUpdateCheck({ pluginIds }).catch((error) => console.error("[webhook]", error)));
+  // GitHub bricht nach 10 Sekunden ab, den Deploy übernimmt deshalb der Worker
+  await enqueueUpdateCheck({ pluginIds }, `Neues Release in ${event.repository?.full_name}`);
   return Response.json({ status: "accepted" }, { status: 202 });
 }

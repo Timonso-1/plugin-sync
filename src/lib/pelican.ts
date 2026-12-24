@@ -28,19 +28,35 @@ function causeOf(error: unknown): string {
   return error instanceof Error && error.cause instanceof Error ? ` (${error.cause.message})` : "";
 }
 
-function config() {
+type Scope = "client" | "application";
+
+function config(scope: Scope) {
   const url = process.env.PELICAN_URL;
-  const key = process.env.PELICAN_API_KEY;
-  if (!url || !key) throw new Error("PELICAN_URL oder PELICAN_API_KEY ist nicht gesetzt");
-  return { base: `${url.replace(/\/+$/, "")}/api/client`, key };
+  const variable = scope === "client" ? "PELICAN_API_KEY" : "PELICAN_APPLICATION_KEY";
+  const key = process.env[variable];
+  if (!url || !key) throw new Error(`PELICAN_URL oder ${variable} ist nicht gesetzt`);
+  return { base: `${url.replace(/\/+$/, "")}/api/${scope}`, key };
 }
 
-async function api(path: string, init: RequestInit = {}): Promise<Response> {
-  const { base, key } = config();
+/** Trägt den HTTP-Status, damit Aufrufer "gibt es nicht" von echten Fehlern unterscheiden können. */
+export class PelicanError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+const api = (path: string, init?: RequestInit) => pelicanRequest("client", path, init);
+
+/** Einziger Zugang zum Panel, auch für die Module. */
+export async function pelicanRequest(scope: Scope, path: string, init: RequestInit = {}): Promise<Response> {
+  const { base, key } = config(scope);
   const headers = new Headers(init.headers);
   headers.set("Authorization", `Bearer ${key}`);
   headers.set("Accept", "application/json");
-  if (typeof init.body === "string") headers.set("Content-Type", "application/json");
+  if (typeof init.body === "string" && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
 
   let response: Response;
   try {
@@ -54,14 +70,22 @@ async function api(path: string, init: RequestInit = {}): Promise<Response> {
     throw new Error(`Pelican unter ${process.env.PELICAN_URL} nicht erreichbar${causeOf(error)}`);
   }
   if (response.status === 401) {
-    throw new Error("Pelican lehnt den API-Key ab (401). Client-Key aus dem Kontobereich verwenden.");
+    throw new PelicanError(
+      scope === "client"
+        ? "Pelican lehnt den API-Key ab (401). Client-Key aus dem Kontobereich verwenden."
+        : "Pelican lehnt PELICAN_APPLICATION_KEY ab (401)",
+      401,
+    );
   }
   if (response.status === 403) {
-    throw new Error(`Dem API-Key fehlt eine Berechtigung (403): ${init.method ?? "GET"} ${path.split("?")[0]}`);
+    throw new PelicanError(`Dem API-Key fehlt eine Berechtigung (403): ${init.method ?? "GET"} ${path.split("?")[0]}`, 403);
   }
   if (!response.ok) {
     const body = await response.text().catch(() => "");
-    throw new Error(`Pelican ${init.method ?? "GET"} ${path} -> ${response.status} ${body.slice(0, 300)}`);
+    throw new PelicanError(
+      `Pelican ${init.method ?? "GET"} ${path} -> ${response.status} ${body.slice(0, 300)}`,
+      response.status,
+    );
   }
   return response;
 }
@@ -126,9 +150,86 @@ export async function moveFiles(server: string, files: { from: string; to: strin
 
 export type ServerState = "running" | "starting" | "stopping" | "offline" | (string & {});
 
-export async function serverState(server: string): Promise<ServerState> {
-  const json = (await (await api(`/servers/${server}/resources`)).json()) as { attributes: { current_state: string } };
-  return json.attributes.current_state;
+export interface ServerStatus {
+  state: ServerState;
+  /** Laufzeit des Containers in Millisekunden, 0 wenn er nicht läuft. */
+  uptime: number;
+}
+
+export async function serverStatus(server: string): Promise<ServerStatus> {
+  const json = (await (await api(`/servers/${server}/resources`)).json()) as {
+    attributes: { current_state: string; resources?: { uptime?: number } };
+  };
+  return { state: json.attributes.current_state, uptime: Number(json.attributes.resources?.uptime ?? 0) };
+}
+
+export async function createFolder(server: string, root: string, name: string): Promise<void> {
+  await api(`/servers/${server}/files/create-folder`, { method: "POST", body: JSON.stringify({ root, name }) });
+}
+
+export async function writeFile(server: string, file: string, content: string): Promise<void> {
+  await api(`/servers/${server}/files/write?file=${enc(file)}`, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain" },
+    body: content,
+  });
+}
+
+export interface Address {
+  host: string;
+  port: number;
+}
+
+export interface ServerDetails {
+  /** null, sobald der Server fertig eingerichtet und benutzbar ist. */
+  status: string | null;
+  installing: boolean;
+  address: Address | null;
+}
+
+export async function serverDetails(server: string): Promise<ServerDetails> {
+  const json = (await (await api(`/servers/${server}`)).json()) as {
+    attributes: {
+      status: string | null;
+      is_installing: boolean;
+      relationships?: {
+        allocations?: { data: { attributes: { ip: string; ip_alias: string | null; port: number; is_default: boolean } }[] };
+      };
+    };
+  };
+  const allocations = json.attributes.relationships?.allocations?.data.map(({ attributes }) => attributes) ?? [];
+  const main = allocations.find((entry) => entry.is_default) ?? allocations[0];
+  return {
+    status: json.attributes.status,
+    installing: json.attributes.is_installing,
+    address: main ? { host: main.ip_alias || main.ip, port: main.port } : null,
+  };
+}
+
+// --- Backups des Panels ---
+
+export interface PanelBackup {
+  uuid: string;
+  is_successful: boolean;
+  completed_at: string | null;
+}
+
+export async function createPanelBackup(server: string, name: string): Promise<PanelBackup> {
+  const response = await api(`/servers/${server}/backups`, { method: "POST", body: JSON.stringify({ name }) });
+  return ((await response.json()) as { attributes: PanelBackup }).attributes;
+}
+
+export async function getPanelBackup(server: string, uuid: string): Promise<PanelBackup> {
+  return ((await (await api(`/servers/${server}/backups/${uuid}`)).json()) as { attributes: PanelBackup }).attributes;
+}
+
+export async function deletePanelBackup(server: string, uuid: string): Promise<void> {
+  await api(`/servers/${server}/backups/${uuid}`, { method: "DELETE" });
+}
+
+/** Löscht vorher alle Dateien des Servers. Der Server muss dafür gestoppt sein, Wings prüft das nicht selbst. */
+export async function restorePanelBackup(server: string, uuid: string): Promise<void> {
+  await api(`/servers/${server}/backups/${uuid}/restore`, { method: "POST", body: JSON.stringify({ truncate: true }) });
 }
 
 export async function power(server: string, signal: PowerSignal): Promise<void> {

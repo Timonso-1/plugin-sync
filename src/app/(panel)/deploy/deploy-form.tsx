@@ -120,6 +120,11 @@ export default function DeployForm({ servers }: { servers: { id: number; name: s
                     )}
                   </div>
                   {result.error && <p className="text-danger small">{result.error}</p>}
+                  {result.checking && (
+                    <p className="muted small">
+                      Startprüfung läuft. Lädt ein Plugin nicht, kommt die alte Version automatisch zurück.
+                    </p>
+                  )}
                   {result.notice && <p className="muted small">{result.notice}</p>}
                   {result.outcomes.map((outcome) => (
                     <div key={outcome.plugin} className="result-row">

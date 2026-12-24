@@ -24,7 +24,7 @@ export async function mapLimit<T, R>(items: T[], limit: number, work: (item: T) 
 }
 
 /** Nimmt neben "owner/repo" bzw. dem Slug auch die komplette Projekt-URL an. Gibt null zurück, wenn nichts passt. */
-export function parseSourceRef(source: "github" | "modrinth", value: string): string | null {
+export function parseSourceRef(source: "github" | "modrinth" | "hangar", value: string): string | null {
   const input = value.trim();
   if (source === "github") {
     const path = input.replace(/^(https?:\/\/)?(www\.)?github\.com\//i, "").replace(/\.git$/, "");
@@ -34,6 +34,10 @@ export function parseSourceRef(source: "github" | "modrinth", value: string): st
     if (!valid(owner) || !valid(repo) || (!isUrl && path.split("/").length !== 2)) return null;
     return `${owner}/${repo}`;
   }
+  if (source === "hangar") {
+    const slug = input.match(/hangar\.papermc\.io\/[^/?#]+\/([^/?#]+)/i)?.[1] ?? input;
+    return /^[\w-]{1,64}$/.test(slug) ? slug : null;
+  }
   const slug = input.match(/modrinth\.com\/[a-z]+\/([^/?#]+)/i)?.[1] ?? input;
   return /^[\w!@$()`.+,"\-']{3,64}$/.test(slug) ? slug : null;
 }
@@ -42,6 +46,19 @@ export function parseSourceRef(source: "github" | "modrinth", value: string): st
 export function safeJarName(value: string): string | null {
   const name = value.split(/[\\/]/).pop()?.trim() ?? "";
   return /^[^\x00-\x1f]{1,200}\.jar$/i.test(name) && !name.startsWith(".") ? name : null;
+}
+
+/** Gibt "HH:MM" zurück, null bei leerer Eingabe und undefined bei ungültiger. */
+export function parseTime(value: string): string | null | undefined {
+  if (!value.trim()) return null;
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(value.trim()) ? value.trim() : undefined;
+}
+
+/** Nimmt "host:port" an, z. B. "10.0.0.5:25565". */
+export function parseAddress(value: string): { host: string; port: number } | null {
+  const match = value.trim().match(/^([\w.-]{1,200}):(\d{1,5})$/);
+  const port = Number(match?.[2]);
+  return match && port > 0 && port < 65_536 ? { host: match[1], port } : null;
 }
 
 const TIME_ZONE = process.env.TZ_DISPLAY ?? "Europe/Berlin";
@@ -71,6 +88,15 @@ export function formatRelative(value: string | null): string {
   const hours = Math.round(minutes / 60);
   if (hours < 24) return `vor ${hours} Std.`;
   return formatDateTime(value);
+}
+
+/** Uhrzeit in der Anzeige-Zeitzone als Minuten seit Mitternacht. */
+export function minutesOfDay(date: Date): number {
+  const [hours, minutes] = date
+    .toLocaleTimeString("de-DE", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit", hour12: false })
+    .split(":")
+    .map(Number);
+  return (hours % 24) * 60 + minutes;
 }
 
 export function formatToday(): string {

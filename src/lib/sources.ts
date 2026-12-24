@@ -2,20 +2,30 @@ import { createHash } from "node:crypto";
 import type { PluginRow } from "./db";
 import { safeJarName, splitList } from "./util";
 
-const USER_AGENT = "Timonso-1/plugin-sync";
+/** PaperMC verlangt eine Kontaktmöglichkeit, Modrinth empfiehlt sie. */
+export const USER_AGENT = "Timonso-1/plugin-sync (https://github.com/Timonso-1/plugin-sync)";
 const TIMEOUT_MS = 2 * 60_000;
 
 export interface ResolvedRelease {
   version: string;
   fileName: string;
+  changelog: string | null;
+  url: string | null;
   download(): Promise<Buffer>;
 }
 
 export function resolveLatest(plugin: PluginRow): Promise<ResolvedRelease> {
-  return plugin.source === "github" ? latestGithub(plugin) : latestModrinth(plugin);
+  switch (plugin.source) {
+    case "github":
+      return latestGithub(plugin);
+    case "modrinth":
+      return latestModrinth(plugin);
+    case "hangar":
+      return latestHangar(plugin);
+  }
 }
 
-async function fetchOk(url: string, init?: RequestInit): Promise<Response> {
+export async function fetchOk(url: string, init?: RequestInit): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(url, { ...init, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
@@ -31,7 +41,7 @@ async function fetchOk(url: string, init?: RequestInit): Promise<Response> {
 }
 
 /** Lädt die Datei und vergleicht sie mit der Prüfsumme der Quelle, falls es eine gibt. */
-async function download(response: Response, algorithm: "sha256" | "sha512", expected?: string | null): Promise<Buffer> {
+export async function download(response: Response, algorithm: "sha256" | "sha512", expected?: string | null): Promise<Buffer> {
   const data = Buffer.from(await response.arrayBuffer());
   if (expected && createHash(algorithm).update(data).digest("hex") !== expected.toLowerCase()) {
     throw new Error("Prüfsumme der heruntergeladenen Datei stimmt nicht");
@@ -58,11 +68,12 @@ interface GithubRelease {
   tag_name: string;
   draft: boolean;
   prerelease: boolean;
+  body?: string | null;
+  html_url?: string;
   assets: GithubAsset[];
 }
 
-function githubHeaders(accept = "application/vnd.github+json"): HeadersInit {
-  const token = process.env.GITHUB_TOKEN;
+export function githubHeaders(accept = "application/vnd.github+json", token = process.env.GITHUB_TOKEN): HeadersInit {
   return {
     Accept: accept,
     "User-Agent": USER_AGENT,
@@ -95,6 +106,8 @@ async function latestGithub(plugin: PluginRow): Promise<ResolvedRelease> {
   return {
     version: release.tag_name,
     fileName: jarName(asset.name),
+    changelog: release.body?.trim() || null,
+    url: release.html_url ?? null,
     // Asset-Endpunkt statt browser_download_url, damit private Repos mit Token funktionieren
     download: async () =>
       download(
@@ -120,6 +133,7 @@ interface ModrinthVersion {
   version_number: string;
   version_type: "release" | "beta" | "alpha";
   date_published: string;
+  changelog?: string | null;
   files: ModrinthFile[];
 }
 
@@ -151,7 +165,89 @@ async function latestModrinth(plugin: PluginRow): Promise<ResolvedRelease> {
   return {
     version: latest.version_number,
     fileName: jarName(file.filename),
+    changelog: latest.changelog?.trim() || null,
+    url: `https://modrinth.com/project/${encodeURIComponent(plugin.ref)}/version/${encodeURIComponent(latest.version_number)}`,
     download: async () =>
       download(await fetchOk(file.url, { headers: { "User-Agent": USER_AGENT } }), "sha512", file.hashes?.sha512),
   };
+}
+
+// --- Hangar ---
+
+interface HangarVersion {
+  name: string;
+  createdAt: string;
+  description?: string | null;
+  visibility: string;
+  channel: { name: string; flags: string[] };
+  downloads: Partial<
+    Record<
+      string,
+      { fileInfo: { name: string; sha256Hash: string } | null; externalUrl: string | null; downloadUrl: string | null }
+    >
+  >;
+}
+
+async function latestHangar(plugin: PluginRow): Promise<ResolvedRelease> {
+  const platform = (splitList(plugin.loaders)[0] ?? "paper").toUpperCase();
+  // Mehr als 25 Einträge pro Seite erlaubt Hangar nicht
+  const params = new URLSearchParams({ limit: "25", offset: "0", platform });
+  for (const version of splitList(plugin.game_version)) params.append("platformVersion", version);
+
+  const { result } = (await (
+    await fetchOk(`https://hangar.papermc.io/api/v1/projects/${encodeURIComponent(plugin.ref)}/versions?${params}`, {
+      headers: { "User-Agent": USER_AGENT },
+    })
+  ).json()) as { result: HangarVersion[] };
+
+  const latest = result
+    .filter((version) => version.visibility === "public" && version.downloads[platform])
+    .filter((version) => !plugin.stable_only || !version.channel.flags.includes("UNSTABLE"))
+    .filter((version) => !plugin.stable_only || !/alpha|beta|snapshot/i.test(version.channel.name))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  if (!latest) {
+    throw new Error(
+      `Keine passende ${plugin.stable_only ? "stabile " : ""}Version auf Hangar gefunden (Plattform/Spielversion prüfen)`,
+    );
+  }
+
+  const { fileInfo, downloadUrl } = latest.downloads[platform]!;
+  if (!fileInfo || !downloadUrl) {
+    throw new Error(`Version ${latest.name} liegt nicht auf Hangar, sondern auf einer externen Seite`);
+  }
+  return {
+    version: latest.name,
+    fileName: jarName(fileInfo.name),
+    changelog: latest.description?.trim() || null,
+    // Die Projektseite braucht den Autor im Pfad, den diese Antwort nicht enthält
+    url: null,
+    download: async () =>
+      download(await fetchOk(downloadUrl, { headers: { "User-Agent": USER_AGENT } }), "sha256", fileInfo.sha256Hash),
+  };
+}
+
+// --- Modrinth-Abgleich über Prüfsummen ---
+
+export interface ModrinthMatch {
+  project_id: string;
+  version_number: string;
+  loaders: string[];
+}
+
+export async function modrinthByHash(hashes: string[]): Promise<Record<string, ModrinthMatch>> {
+  if (!hashes.length) return {};
+  const response = await fetchOk("https://api.modrinth.com/v2/version_files", {
+    method: "POST",
+    headers: { "User-Agent": USER_AGENT, "Content-Type": "application/json" },
+    body: JSON.stringify({ hashes, algorithm: "sha512" }),
+  });
+  return (await response.json()) as Record<string, ModrinthMatch>;
+}
+
+export async function modrinthProjects(ids: string[]): Promise<{ id: string; slug: string; title: string }[]> {
+  if (!ids.length) return [];
+  const response = await fetchOk(`https://api.modrinth.com/v2/projects?ids=${encodeURIComponent(JSON.stringify(ids))}`, {
+    headers: { "User-Agent": USER_AGENT },
+  });
+  return (await response.json()) as { id: string; slug: string; title: string }[];
 }

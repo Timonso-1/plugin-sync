@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Boxes, History, LayoutDashboard, Puzzle, Server, Upload } from "./icons";
+import { Boxes, History, LayoutDashboard, ListChecks, Puzzle, Server, Upload } from "./icons";
 
 export interface NavItem {
   href: string;
@@ -23,7 +23,13 @@ export const NAV: NavGroup[] = [
       { href: "/installed", label: "Bestand", icon: Boxes },
     ],
   },
-  { label: "Protokoll", items: [{ href: "/deployments", label: "Verlauf", icon: History }] },
+  {
+    label: "Protokoll",
+    items: [
+      { href: "/deployments", label: "Verlauf", icon: History },
+      { href: "/jobs", label: "Aufgaben", icon: ListChecks },
+    ],
+  },
 ];
 
 export function findNav(pathname: string): { group: NavGroup; item: NavItem } | null {

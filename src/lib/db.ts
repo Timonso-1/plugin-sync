@@ -1,177 +1,9 @@
-import mysql, { type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
+import type { PoolConnection } from "mysql2/promise";
+import { execute, query, transaction, type Param } from "./database";
 
-/**
- * MySQL/MariaDB-Zugriff über einen Connection-Pool.
- * Zeiten werden als UTC gespeichert und als String "YYYY-MM-DD HH:MM:SS" gelesen.
- */
+export { ping } from "./database";
 
-const SCHEMA = [
-  `CREATE TABLE IF NOT EXISTS servers (
-    id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    name        VARCHAR(191) NOT NULL,
-    pelican_id  VARCHAR(64)  NOT NULL,
-    plugin_dir  VARCHAR(255) NOT NULL DEFAULT '/plugins',
-    UNIQUE KEY servers_pelican_id_unique (pelican_id)
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-  `CREATE TABLE IF NOT EXISTS plugins (
-    id               INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    source           ENUM('github', 'modrinth') NOT NULL,
-    ref              VARCHAR(191) NOT NULL,
-    asset_pattern    VARCHAR(255) NULL,
-    loaders          VARCHAR(191) NULL,
-    game_version     VARCHAR(191) NULL,
-    name             VARCHAR(191) NULL,
-    current_version  VARCHAR(191) NULL,
-    auto_update      TINYINT(1) NOT NULL DEFAULT 1,
-    stable_only      TINYINT(1) NOT NULL DEFAULT 1,
-    last_checked     DATETIME NULL,
-    last_error       TEXT NULL
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-  `CREATE TABLE IF NOT EXISTS plugin_servers (
-    plugin_id  INT UNSIGNED NOT NULL,
-    server_id  INT UNSIGNED NOT NULL,
-    PRIMARY KEY (plugin_id, server_id),
-    CONSTRAINT plugin_servers_plugin_fk FOREIGN KEY (plugin_id) REFERENCES plugins (id) ON DELETE CASCADE,
-    CONSTRAINT plugin_servers_server_fk FOREIGN KEY (server_id) REFERENCES servers (id) ON DELETE CASCADE
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-  `CREATE TABLE IF NOT EXISTS deployments (
-    id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    server_id    INT UNSIGNED NULL,
-    server_name  VARCHAR(191) NOT NULL,
-    plugin_name  VARCHAR(191) NOT NULL,
-    version      VARCHAR(191) NULL,
-    file_name    VARCHAR(255) NULL,
-    removed      TEXT NULL,
-    status       ENUM('success', 'skipped', 'error') NOT NULL,
-    message      TEXT NULL,
-    \`trigger\`    ENUM('manual', 'auto') NOT NULL,
-    created_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    KEY deployments_created_at_index (created_at)
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-  // Ersetzte JARs, die auf dem Server im Backup-Ordner liegen
-  `CREATE TABLE IF NOT EXISTS backups (
-    id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    server_id    INT UNSIGNED NOT NULL,
-    plugin_name  VARCHAR(191) NOT NULL,
-    version      VARCHAR(191) NULL,
-    file_name    VARCHAR(255) NOT NULL,
-    backup_name  VARCHAR(255) NOT NULL,
-    created_at   DATETIME NOT NULL,
-    KEY backups_server_plugin_index (server_id, plugin_name),
-    CONSTRAINT backups_server_fk FOREIGN KEY (server_id) REFERENCES servers (id) ON DELETE CASCADE
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-
-  // Gelesene Metadaten installierter JARs, damit nicht jede Datei bei jedem Deploy geladen werden muss
-  `CREATE TABLE IF NOT EXISTS jar_cache (
-    server_id    INT UNSIGNED NOT NULL,
-    path_hash    CHAR(64) NOT NULL,
-    fingerprint  VARCHAR(191) NOT NULL,
-    meta         TEXT NOT NULL,
-    PRIMARY KEY (server_id, path_hash),
-    CONSTRAINT jar_cache_server_fk FOREIGN KEY (server_id) REFERENCES servers (id) ON DELETE CASCADE
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
-];
-
-/** Spalten, die nach der ersten Version dazugekommen sind. MySQL kennt kein ADD COLUMN IF NOT EXISTS. */
-const ADDED_COLUMNS: [table: string, column: string, definition: string][] = [
-  ["servers", "auto_restart", "TINYINT(1) NOT NULL DEFAULT 1"],
-  ["plugins", "latest_version", "VARCHAR(191) NULL"],
-  ["plugin_servers", "installed_version", "VARCHAR(191) NULL"],
-  ["plugin_servers", "skipped_version", "VARCHAR(191) NULL"],
-];
-
-const globalForDb = globalThis as unknown as { pluginSyncPool?: Pool; pluginSyncReady?: Promise<void> };
-
-function createPool(): Pool {
-  const url = process.env.DATABASE_URL;
-  if (!url) throw new Error("DATABASE_URL ist nicht gesetzt (mysql://user:passwort@host:3306/datenbank)");
-  return mysql.createPool({
-    uri: url,
-    connectionLimit: 10,
-    timezone: "Z",
-    dateStrings: true,
-    supportBigNumbers: true,
-    bigNumberStrings: false,
-  });
-}
-
-function pool(): Pool {
-  return (globalForDb.pluginSyncPool ??= createPool());
-}
-
-async function migrate(): Promise<void> {
-  const connection = await pool().getConnection();
-  try {
-    await connection.query("SET time_zone = '+00:00'");
-    // Verhindert, dass zwei gleichzeitig startende Instanzen dieselbe Spalte anlegen
-    const [[lock]] = await connection.query<RowDataPacket[]>("SELECT GET_LOCK('pluginsync_migrate', 30) AS ok");
-    if (Number(lock.ok) !== 1) throw new Error("Migration läuft bereits in einer anderen Instanz");
-    try {
-      for (const statement of SCHEMA) await connection.query(statement);
-      for (const [table, column, definition] of ADDED_COLUMNS) {
-        const [found] = await connection.query<RowDataPacket[]>(
-          `SELECT 1 FROM information_schema.COLUMNS
-           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`,
-          [table, column],
-        );
-        if (!found.length) await connection.query(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-      }
-    } finally {
-      await connection.query("SELECT RELEASE_LOCK('pluginsync_migrate')");
-    }
-  } finally {
-    connection.release();
-  }
-}
-
-/** Einfache Erreichbarkeitsprüfung für den Healthcheck. */
-export async function ping(): Promise<void> {
-  await query("SELECT 1");
-}
-
-/** Legt beim ersten Zugriff die Tabellen an. Schlägt die Migration fehl, wird beim nächsten Aufruf erneut versucht. */
-function ready(): Promise<void> {
-  globalForDb.pluginSyncReady ??= migrate().catch((error) => {
-    globalForDb.pluginSyncReady = undefined;
-    throw error;
-  });
-  return globalForDb.pluginSyncReady;
-}
-
-type Param = string | number | boolean | null;
-
-async function query<T>(sql: string, params: Param[] = []): Promise<T[]> {
-  await ready();
-  const [rows] = await pool().query<RowDataPacket[]>(sql, params);
-  return rows as unknown as T[];
-}
-
-async function execute(sql: string, params: Param[] = [], connection?: PoolConnection): Promise<ResultSetHeader> {
-  await ready();
-  const [result] = await (connection ?? pool()).query<ResultSetHeader>(sql, params);
-  return result;
-}
-
-async function transaction(work: (connection: PoolConnection) => Promise<void>): Promise<void> {
-  await ready();
-  const connection = await pool().getConnection();
-  try {
-    await connection.beginTransaction();
-    await work(connection);
-    await connection.commit();
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
-  }
-}
-
-export type PluginSource = "github" | "modrinth";
+export type PluginSource = "github" | "modrinth" | "hangar";
 
 export interface ServerRow {
   id: number;
@@ -179,6 +11,17 @@ export interface ServerRow {
   pelican_id: string;
   plugin_dir: string;
   auto_restart: number;
+  kind: "managed" | "pr";
+  /** Nach einem Austausch prüfen, ob der Server sauber startet, und sonst zurückrollen. */
+  start_check: number;
+  /** Testserver: bekommt automatische Updates zuerst. */
+  canary: number;
+  /** Zeitfenster für automatische Updates als "HH:MM", beide leer bedeutet jederzeit. */
+  window_start: string | null;
+  window_end: string | null;
+  only_empty: number;
+  /** host:port für die Spielerabfrage, falls die Adresse aus Pelican von hier nicht erreichbar ist. */
+  ping_address: string | null;
 }
 
 export interface PluginRow {
@@ -193,6 +36,8 @@ export interface PluginRow {
   current_version: string | null;
   /** Neueste Version der Quelle beim letzten Check. */
   latest_version: string | null;
+  latest_changelog: string | null;
+  latest_url: string | null;
   auto_update: number;
   stable_only: number;
   last_checked: string | null;
@@ -210,6 +55,7 @@ export interface DeploymentRow {
   status: "success" | "skipped" | "error";
   message: string | null;
   trigger: "manual" | "auto";
+  action: "deploy" | "rollback" | "remove";
   created_at: string;
 }
 
@@ -219,6 +65,7 @@ export interface AssignmentRow {
   installed_version: string | null;
   /** Nach einem Rollback: diese Version nicht erneut automatisch ausrollen. */
   skipped_version: string | null;
+  verified_version: string | null;
 }
 
 export interface BackupRow {
@@ -244,7 +91,7 @@ export interface NewPlugin {
 // --- Server ---
 
 export function listServers(): Promise<ServerRow[]> {
-  return query<ServerRow>("SELECT * FROM servers ORDER BY name");
+  return query<ServerRow>("SELECT * FROM servers WHERE kind = 'managed' ORDER BY name");
 }
 
 export async function addServer(name: string, pelicanId: string, pluginDir: string): Promise<void> {
@@ -255,17 +102,32 @@ export async function getServer(id: number): Promise<ServerRow | null> {
   return (await query<ServerRow>("SELECT * FROM servers WHERE id = ?", [id]))[0] ?? null;
 }
 
-export async function updateServer(id: number, name: string, pluginDir: string, autoRestart: boolean): Promise<void> {
-  await execute("UPDATE servers SET name = ?, plugin_dir = ?, auto_restart = ? WHERE id = ?", [
-    name,
-    pluginDir,
-    autoRestart ? 1 : 0,
-    id,
-  ]);
+export type ServerSettings = Pick<
+  ServerRow,
+  "name" | "plugin_dir" | "window_start" | "window_end" | "ping_address"
+> & { auto_restart: boolean; start_check: boolean; canary: boolean; only_empty: boolean };
+
+export async function updateServer(id: number, settings: ServerSettings): Promise<void> {
+  await execute(
+    `UPDATE servers SET name = ?, plugin_dir = ?, auto_restart = ?, start_check = ?, canary = ?,
+       window_start = ?, window_end = ?, only_empty = ?, ping_address = ? WHERE id = ? AND kind = 'managed'`,
+    [
+      settings.name,
+      settings.plugin_dir,
+      settings.auto_restart ? 1 : 0,
+      settings.start_check ? 1 : 0,
+      settings.canary ? 1 : 0,
+      settings.window_start,
+      settings.window_end,
+      settings.only_empty ? 1 : 0,
+      settings.ping_address,
+      id,
+    ],
+  );
 }
 
 export async function deleteServer(id: number): Promise<void> {
-  await execute("DELETE FROM servers WHERE id = ?", [id]);
+  await execute("DELETE FROM servers WHERE id = ? AND kind = 'managed'", [id]);
 }
 
 // --- Plugins ---
@@ -291,8 +153,9 @@ async function writePluginServers(connection: PoolConnection, pluginId: number, 
   }
 }
 
-export function addPlugin(plugin: NewPlugin, serverIds: number[]): Promise<void> {
-  return transaction(async (connection) => {
+export async function addPlugin(plugin: NewPlugin, serverIds: number[]): Promise<number> {
+  let id = 0;
+  await transaction(async (connection) => {
     const result = await execute(
       `INSERT INTO plugins (source, ref, asset_pattern, loaders, game_version, auto_update, stable_only)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -307,8 +170,10 @@ export function addPlugin(plugin: NewPlugin, serverIds: number[]): Promise<void>
       ],
       connection,
     );
-    await writePluginServers(connection, result.insertId, serverIds);
+    id = result.insertId;
+    await writePluginServers(connection, id, serverIds);
   });
+  return id;
 }
 
 export function setPluginServers(pluginId: number, serverIds: number[]): Promise<void> {
@@ -324,7 +189,7 @@ export function updatePlugin(id: number, plugin: Omit<NewPlugin, "auto_update">)
   return transaction(async (connection) => {
     const result = await execute(
       `UPDATE plugins SET source = ?, ref = ?, asset_pattern = ?, loaders = ?, game_version = ?, stable_only = ?,
-         latest_version = NULL, last_error = NULL WHERE id = ?`,
+         latest_version = NULL, latest_changelog = NULL, latest_url = NULL, last_error = NULL WHERE id = ?`,
       [
         plugin.source,
         plugin.ref,
@@ -338,7 +203,7 @@ export function updatePlugin(id: number, plugin: Omit<NewPlugin, "auto_update">)
     );
     if (!result.affectedRows) throw new Error("Plugin nicht gefunden");
     await execute(
-      "UPDATE plugin_servers SET installed_version = NULL, skipped_version = NULL WHERE plugin_id = ?",
+      "UPDATE plugin_servers SET installed_version = NULL, skipped_version = NULL, verified_version = NULL WHERE plugin_id = ?",
       [id],
       connection,
     );
@@ -357,15 +222,55 @@ export async function markChecked(id: number, error: string | null): Promise<voi
   await execute("UPDATE plugins SET last_checked = UTC_TIMESTAMP(), last_error = ? WHERE id = ?", [error, id]);
 }
 
-export async function setLatestVersion(id: number, version: string): Promise<void> {
-  await execute("UPDATE plugins SET latest_version = ? WHERE id = ?", [version, id]);
+export async function setLatestRelease(
+  id: number,
+  release: { version: string; changelog: string | null; url: string | null },
+): Promise<void> {
+  await execute("UPDATE plugins SET latest_version = ?, latest_changelog = ?, latest_url = ? WHERE id = ?", [
+    release.version,
+    release.changelog?.slice(0, 20_000) ?? null,
+    release.url && release.url.length <= 500 ? release.url : null,
+    id,
+  ]);
 }
 
-export async function markInstalled(pluginId: number, serverId: number, name: string, version: string): Promise<void> {
+/** verified: Diese Version lief dort schon vorher oder soll ohne Startprüfung als gut gelten. */
+export async function markInstalled(
+  pluginId: number,
+  serverId: number,
+  name: string,
+  version: string,
+  verified = false,
+): Promise<void> {
   await execute("UPDATE plugins SET name = ?, current_version = ? WHERE id = ?", [name, version, pluginId]);
   await execute(
-    "UPDATE plugin_servers SET installed_version = ?, skipped_version = NULL WHERE plugin_id = ? AND server_id = ?",
-    [version, pluginId, serverId],
+    `UPDATE plugin_servers SET installed_version = ?, skipped_version = NULL, verified_version = ?
+     WHERE plugin_id = ? AND server_id = ?`,
+    [version, verified ? version : null, pluginId, serverId],
+  );
+}
+
+/** Der Server ist mit der installierten Version sauber gestartet. Gibt die betroffenen Plugins zurück. */
+export async function markVerified(serverId: number, pluginName: string): Promise<number[]> {
+  const rows = await query<{ plugin_id: number }>(
+    `SELECT ps.plugin_id FROM plugin_servers ps JOIN plugins p ON p.id = ps.plugin_id
+     WHERE ps.server_id = ? AND p.name = ? AND ps.installed_version IS NOT NULL`,
+    [serverId, pluginName],
+  );
+  for (const row of rows) {
+    await execute("UPDATE plugin_servers SET verified_version = installed_version WHERE plugin_id = ? AND server_id = ?", [
+      row.plugin_id,
+      serverId,
+    ]);
+  }
+  return rows.map((row) => row.plugin_id);
+}
+
+/** Nach dem Entfernen vom Server darf das Auto-Update das Plugin dort nicht wieder installieren. */
+export async function unassignByName(serverId: number, pluginName: string): Promise<void> {
+  await execute(
+    "DELETE ps FROM plugin_servers ps JOIN plugins p ON p.id = ps.plugin_id WHERE ps.server_id = ? AND p.name = ?",
+    [serverId, pluginName],
   );
 }
 
@@ -381,7 +286,7 @@ export async function markRolledBack(serverId: number, pluginName: string, versi
     const alreadySkipped = row.skipped_version !== null && row.skipped_version === row.latest_version;
     const skipped = alreadySkipped ? row.skipped_version : (row.installed_version ?? row.latest_version);
     await execute(
-      "UPDATE plugin_servers SET skipped_version = ?, installed_version = ? WHERE plugin_id = ? AND server_id = ?",
+      "UPDATE plugin_servers SET skipped_version = ?, installed_version = ?, verified_version = NULL WHERE plugin_id = ? AND server_id = ?",
       [skipped, version, row.plugin_id, serverId],
     );
   }
@@ -391,8 +296,8 @@ export async function markRolledBack(serverId: number, pluginName: string, versi
 
 export async function logDeployment(entry: Omit<DeploymentRow, "id" | "created_at">): Promise<void> {
   await execute(
-    `INSERT INTO deployments (server_id, server_name, plugin_name, version, file_name, removed, status, message, \`trigger\`, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
+    `INSERT INTO deployments (server_id, server_name, plugin_name, version, file_name, removed, status, message, \`trigger\`, action, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
     [
       entry.server_id,
       entry.server_name,
@@ -403,6 +308,7 @@ export async function logDeployment(entry: Omit<DeploymentRow, "id" | "created_a
       entry.status,
       entry.message,
       entry.trigger,
+      entry.action,
     ],
   );
 }
@@ -448,17 +354,18 @@ export async function countDeployments(filter: DeploymentFilter = {}): Promise<n
 
 // --- Backups ---
 
-export async function addBackup(entry: Omit<BackupRow, "id" | "created_at">): Promise<void> {
-  await execute(
+export async function addBackup(entry: Omit<BackupRow, "id" | "created_at">): Promise<number> {
+  const result = await execute(
     `INSERT INTO backups (server_id, plugin_name, version, file_name, backup_name, created_at)
      VALUES (?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
     [entry.server_id, entry.plugin_name, entry.version, entry.file_name, entry.backup_name],
   );
+  return result.insertId;
 }
 
 /** Neueste zuerst. */
 export function listBackups(serverId?: number, pluginName?: string): Promise<BackupRow[]> {
-  if (serverId === undefined) return query<BackupRow>("SELECT * FROM backups ORDER BY id DESC");
+  if (serverId === undefined) return query<BackupRow>("SELECT b.* FROM backups b JOIN servers s ON s.id = b.server_id AND s.kind = 'managed' ORDER BY b.id DESC");
   if (pluginName === undefined) {
     return query<BackupRow>("SELECT * FROM backups WHERE server_id = ? ORDER BY id DESC", [serverId]);
   }
@@ -474,6 +381,70 @@ export async function getBackup(id: number): Promise<BackupRow | null> {
 
 export async function deleteBackup(id: number): Promise<void> {
   await execute("DELETE FROM backups WHERE id = ?", [id]);
+}
+
+// --- Startprüfung ---
+
+export interface StartCheckRow {
+  server_id: number;
+  plugin_name: string;
+  version: string | null;
+  file_name: string;
+  /** Es gab vorher eine andere JAR dieses Plugins. */
+  replaced: number;
+  backup_id: number | null;
+  /** PluginSync hat den Neustart selbst ausgelöst, der Start wird also jetzt erwartet. */
+  restarted: number;
+  /** Der Server lief vorher laut Pelican. Sonst ist "startet nicht" kein Beleg gegen das Plugin. */
+  was_running: number;
+  created_at: string;
+}
+
+export async function saveStartCheck(row: Omit<StartCheckRow, "created_at">): Promise<void> {
+  await execute(
+    `REPLACE INTO start_checks
+       (server_id, plugin_name, version, file_name, replaced, backup_id, restarted, was_running, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
+    [
+      row.server_id,
+      row.plugin_name,
+      row.version,
+      row.file_name,
+      row.replaced,
+      row.backup_id,
+      row.restarted,
+      row.was_running,
+    ],
+  );
+}
+
+export function listStartChecks(serverId?: number): Promise<StartCheckRow[]> {
+  return serverId === undefined
+    ? query<StartCheckRow>("SELECT * FROM start_checks")
+    : query<StartCheckRow>("SELECT * FROM start_checks WHERE server_id = ?", [serverId]);
+}
+
+export async function deleteStartCheck(serverId: number, pluginName: string): Promise<void> {
+  await execute("DELETE FROM start_checks WHERE server_id = ? AND plugin_name = ?", [serverId, pluginName]);
+}
+
+/** Der angekündigte Neustart kam nicht zustande, geprüft wird dann beim nächsten Start. */
+export async function clearRestartFlag(serverId: number): Promise<void> {
+  await execute("UPDATE start_checks SET restarted = 0 WHERE server_id = ?", [serverId]);
+}
+
+// --- Einstellungen ---
+
+export async function readSetting(name: string): Promise<unknown> {
+  const [row] = await query<{ value: string }>("SELECT value FROM settings WHERE name = ?", [name]);
+  return row ? JSON.parse(row.value) : null;
+}
+
+export async function writeSetting(name: string, value: unknown): Promise<void> {
+  await execute("INSERT INTO settings (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)", [
+    name,
+    JSON.stringify(value),
+  ]);
 }
 
 // --- JAR-Cache ---
@@ -525,7 +496,7 @@ export async function dashboardStats(): Promise<DashboardStats> {
     updates: number;
   }>(
     `SELECT
-       (SELECT COUNT(*) FROM servers) AS servers,
+       (SELECT COUNT(*) FROM servers WHERE kind = 'managed') AS servers,
        (SELECT COUNT(*) FROM plugins) AS plugins,
        (SELECT COUNT(*) FROM plugins WHERE auto_update = 1) AS auto_update,
        (SELECT COUNT(*) FROM deployments WHERE status = 'success' AND created_at >= UTC_DATE()) AS deploys_today,
