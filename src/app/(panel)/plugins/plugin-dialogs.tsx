@@ -43,10 +43,10 @@ export function EditPluginDialog({ plugin }: { plugin: PluginRow }) {
     <FormDialog
       trigger={
         <>
-          <Pencil size={13} /> Quelle
+          <Pencil size={14} /> Quelle bearbeiten
         </>
       }
-      triggerVariant="ghost"
+      triggerVariant="menu"
       title={`Quelle von ${plugin.name ?? plugin.ref}`}
       action={editPlugin.bind(null, plugin.id)}
     >
@@ -68,10 +68,10 @@ export function AssignServersDialog({
     <FormDialog
       trigger={
         <>
-          <Server size={13} /> Server
+          <Server size={14} /> Server zuweisen
         </>
       }
-      triggerVariant="ghost"
+      triggerVariant="menu"
       title={`Server für ${plugin.name ?? plugin.ref}`}
       description="Updates gehen nur an diese Server. Abwählen entfernt das Plugin dort nicht."
       action={savePluginServers.bind(null, plugin.id)}

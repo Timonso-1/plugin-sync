@@ -20,7 +20,8 @@ Dateinamens.
 - **Protokoll**: wer sich angemeldet und was ausgelöst hat, auch abgelehnte Anmeldungen, 180 Tage lang
 - **Benachrichtigung**: Updates und neue Fehler optional per Discord-Webhook
 - **Module**, einzeln abschaltbar: [Server-Updater](#modul-server-updater) und [PR-Testserver](#modul-pr-testserver)
-- **Login**: GitHub oder Discord, nur Accounts aus `ALLOWED_USERS`
+- **Login**: GitHub oder Discord, nur freigegebene Accounts
+- **Zugriff**: Rollen und Einzelrechte, je Aktion und Server, siehe [Zugriff und Rechte](#zugriff-und-rechte)
 
 ## Voraussetzungen
 
@@ -143,13 +144,33 @@ Grenzen und Schutz:
   vertraust.
 - Ist das Modul aus, entstehen keine neuen Server. Bestehende werden weiter aufgeräumt.
 
+## Zugriff und Rechte
+
+Accounts aus `ALLOWED_USERS` sind immer Administrator. Trag dort nur dich selbst ein, dann kann dich niemand im Panel
+aussperren. Alle anderen gibst du unter Zugriff frei, per GitHub-Name oder Discord-ID.
+
+Rechte kommen aus Rollen und aus Einzelrechten einer Person, beides zählt zusammen:
+
+- **Auf Servern**: ansehen, Plugins installieren, zurücksetzen, entfernen, neu starten, Einstellungen ändern,
+  Server-Software verwalten. Jeweils für einen Server oder für alle, auch künftige.
+- **Im ganzen Panel**: Plugin-Quellen, Server, PR-Testserver, Einstellungen und Zugriff verwalten, Aufgaben und
+  Protokoll ansehen.
+
+Beim ersten Start entstehen die Rollen Administrator, Deployer und Zuschauer.
+
+- Installieren schließt den Neustart nach dem Deploy ein.
+- Eine Plugin-Quelle ändern oder zuweisen braucht zusätzlich das Recht zum Installieren auf den betroffenen Servern.
+- Aufgaben und Protokoll zeigen auch Namen von Servern, die jemand sonst nicht sieht.
+- Wer Zugriffe verwaltet, kann nur vergeben und entziehen, was er selbst darf.
+
 ## Sicherheit
 
 - Ein Upload wird erst gelesen, wenn die Anmeldung geprüft ist. Höchstens 200 MB pro Deploy.
-- Eine Sitzung endet nach 7 Tagen ohne Nutzung. Wer aus `ALLOWED_USERS` fliegt, ist nach dem Neustart sofort draußen.
+- Eine Sitzung endet nach 7 Tagen ohne Nutzung. Wem der Zugang entzogen wird, der ist sofort draußen, bei
+  `ALLOWED_USERS` nach dem Neustart.
 - Eine Content Security Policy sperrt fremde Skripte, das Panel lässt sich nicht in andere Seiten einbetten.
 - Fehlende oder unsichere Umgebungsvariablen stehen beim Start im Log und unter Einstellungen, ohne ihre Werte.
-- Alle freigegebenen Accounts haben dieselben Rechte.
+- Jede Aktion prüft die Rechte auf dem Server. Ausgeblendete Buttons sind nur Komfort.
 
 ## Tests
 

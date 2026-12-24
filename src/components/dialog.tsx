@@ -31,6 +31,9 @@ export function Dialog({
   useLayoutEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
+    // Kommt der Dialog aus einem Zeilenmenü, ist der Eintrag danach unsichtbar. Dann zurück zum Menü-Button.
+    const menu = dialog.closest("[popover]");
+    const opener = menu && document.querySelector<HTMLElement>(`[popovertarget="${CSS.escape(menu.id)}"]`);
     dialog.showModal();
     // Auf dem Handy würde ein fokussiertes Textfeld sofort die Tastatur öffnen
     const touch = window.matchMedia("(pointer: coarse)").matches;
@@ -38,7 +41,10 @@ export function Dialog({
       dialog.querySelector<HTMLElement>("[data-autofocus]") ??
       (touch ? null : dialog.querySelector<HTMLElement>(FIRST_FIELD));
     (target ?? dialog).focus();
-    return () => dialog.close();
+    return () => {
+      dialog.close();
+      opener?.focus();
+    };
   }, []);
 
   const close = () => {

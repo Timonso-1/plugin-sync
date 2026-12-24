@@ -3,7 +3,10 @@ import { envProblems } from "@/lib/env";
 import { MAX_UPLOAD_BYTES } from "@/lib/limits";
 import { isSameOrigin, readLimited } from "@/lib/request";
 
-const auth = vi.hoisted(() => vi.fn());
+const auth = vi.hoisted(() => {
+  process.env.ALLOWED_USERS = "github:1";
+  return vi.fn();
+});
 vi.mock("@/auth", () => ({ auth }));
 
 describe("Upload", () => {
@@ -26,13 +29,13 @@ describe("Upload", () => {
   });
 
   it("lehnt zu große Uploads und solche ohne Größe ab, bevor sie gelesen werden", async () => {
-    auth.mockResolvedValue({ user: { id: "github:1" } });
+    auth.mockResolvedValue({ user: { id: "github:1", name: "T" } });
     expect(await send({ "content-length": String(MAX_UPLOAD_BYTES * 2) })).toEqual({ status: 413, bodyUsed: false });
     expect(await send({})).toEqual({ status: 411, bodyUsed: false });
   });
 
   it("lehnt Anfragen fremder Seiten ab, auch mit gültiger Sitzung", async () => {
-    auth.mockResolvedValue({ user: { id: "github:1" } });
+    auth.mockResolvedValue({ user: { id: "github:1", name: "T" } });
     expect((await send({ "sec-fetch-site": "cross-site", "content-length": "3" })).status).toBe(403);
     expect((await send({ "sec-fetch-site": "same-site", "content-length": "3" })).status).toBe(403);
   });

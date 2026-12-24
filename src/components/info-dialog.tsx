@@ -4,7 +4,15 @@ import { useState, type ReactNode } from "react";
 import { Dialog } from "./dialog";
 
 /** Button, der längeren Inhalt zum Lesen öffnet. */
-export function InfoDialog({ trigger, title, children }: { trigger: ReactNode; title: string; children: ReactNode }) {
+export function InfoDialog({
+  trigger,
+  title,
+  children,
+}: {
+  trigger: ReactNode;
+  title: string;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>

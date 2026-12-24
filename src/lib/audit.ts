@@ -34,6 +34,14 @@ export const AUDIT_ACTIONS = {
   "settings.pr": { label: "PR-Testserver geändert", tone: "warning" },
   "software.edit": { label: "Server-Software eingerichtet", tone: "neutral" },
   "software.update": { label: "Server-Update angestoßen", tone: "warning" },
+  "access.role.add": { label: "Rolle angelegt", tone: "warning" },
+  "access.role.remove": { label: "Rolle gelöscht", tone: "danger" },
+  "access.member.add": { label: "Rolle zugewiesen", tone: "warning" },
+  "access.member.remove": { label: "Rolle entzogen", tone: "danger" },
+  "access.grant.add": { label: "Recht vergeben", tone: "warning" },
+  "access.grant.remove": { label: "Recht entzogen", tone: "danger" },
+  "access.user.add": { label: "Person freigegeben", tone: "warning" },
+  "access.user.remove": { label: "Zugang entzogen", tone: "danger" },
   "pr.delete": { label: "PR-Testserver gelöscht", tone: "danger" },
   "pr.deploy": { label: "PR-Testserver neu deployt", tone: "info" },
 } as const;
@@ -55,12 +63,19 @@ export async function audit(actor: Actor, action: AuditAction, target?: string):
   ]);
 }
 
-export function listAudit(limit: number, offset: number): Promise<AuditRow[]> {
-  return query<AuditRow>("SELECT * FROM audit_log ORDER BY id DESC LIMIT ? OFFSET ?", [limit, offset]);
+const MATCHES = "(? = '' OR LOCATE(?, actor_name) > 0 OR LOCATE(?, actor) > 0 OR LOCATE(?, COALESCE(target, '')) > 0)";
+const matching = (search: string) => [search, search, search, search];
+
+export function listAudit(limit: number, offset = 0, search = ""): Promise<AuditRow[]> {
+  return query<AuditRow>(`SELECT * FROM audit_log WHERE ${MATCHES} ORDER BY id DESC LIMIT ? OFFSET ?`, [
+    ...matching(search),
+    limit,
+    offset,
+  ]);
 }
 
-export async function countAudit(): Promise<number> {
-  const [row] = await query<{ total: number }>("SELECT COUNT(*) AS total FROM audit_log");
+export async function countAudit(search = ""): Promise<number> {
+  const [row] = await query<{ total: number }>(`SELECT COUNT(*) AS total FROM audit_log WHERE ${MATCHES}`, matching(search));
   return Number(row.total);
 }
 

@@ -1,3 +1,4 @@
+import { NoAccess } from "@/components/no-access";
 import { Alert, PageHeader } from "@/components/ui";
 import { envProblems } from "@/lib/env";
 import { requireUser } from "@/lib/session";
@@ -10,14 +11,15 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Einstellungen" };
 
 export default async function SettingsPage() {
-  await requireUser();
+  const { ability } = await requireUser();
+  if (!ability.can("manageSettings")) return <NoAccess />;
   const [pr, updater] = await Promise.all([getModuleConfig("pr-server"), getModuleConfig("server-updater")]);
   const problems = envProblems();
 
   return (
-    <>
+    <div className="page">
       <PageHeader title="Einstellungen" subtitle="Module ein- und ausschalten. Schlüssel und Tokens stehen nur in der Umgebung." />
-      <div className="stack page-body settings">
+      <div className="stack settings">
         {problems.length > 0 && (
           <Alert tone="danger">
             <strong>In der Umgebung stimmt etwas nicht</strong>
@@ -31,6 +33,6 @@ export default async function SettingsPage() {
         <UpdaterForm config={updater} />
         <PrServerForm config={pr} repos={formatRepos(pr.repos)} files={formatFiles(pr.files)} />
       </div>
-    </>
+    </div>
   );
 }

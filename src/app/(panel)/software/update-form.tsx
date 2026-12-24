@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 import { updateSoftwareNow } from "@/app/module-actions";
 import type { Confirm } from "@/components/confirm-dialog";
 import { SubmitButton } from "@/components/submit-button";
@@ -19,6 +19,7 @@ export default function UpdateForm({
 }) {
   const show = useResultToast();
   const [version, setVersion] = useState(current ?? "");
+  const [pending, startTransition] = useTransition();
   const isChange = version !== current;
   const options = current && !versions.includes(current) ? [current, ...versions] : versions;
 
@@ -44,8 +45,15 @@ export default function UpdateForm({
         label: "Installieren",
       };
 
+  // Kein action-Attribut: React setzt das Formular danach zurück, die Auswahl zeigte dann nicht mehr die gewählte Version
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    startTransition(async () => show(await updateSoftwareNow(serverId, null, form)));
+  };
+
   return (
-    <form action={async (form) => show(await updateSoftwareNow(serverId, null, form))} className="chip-form">
+    <form className="chip-form" onSubmit={submit}>
       <select
         name="version"
         required
@@ -61,7 +69,7 @@ export default function UpdateForm({
           </option>
         ))}
       </select>
-      <SubmitButton size="sm" variant="secondary" confirm={confirm}>
+      <SubmitButton size="sm" variant="secondary" confirm={confirm} busy={pending}>
         {isChange ? "Version wechseln" : "Neuesten Build installieren"}
       </SubmitButton>
     </form>

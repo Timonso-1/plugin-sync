@@ -19,7 +19,7 @@ import { makeJar } from "./helpers/jar";
 // Braucht eine leere MySQL- oder MariaDB-Datenbank. Die Tabellen darin werden gelöscht!
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
-const TABLES = ["audit_log", "pr_servers", "server_software", "job_logs", "jobs", "start_checks", "settings", "jar_cache", "backups", "deployments", "plugin_servers", "plugins", "servers"];
+const TABLES = ["access_grants", "access_role_members", "access_roles", "access_users", "audit_log", "pr_servers", "server_software", "job_logs", "jobs", "start_checks", "settings", "jar_cache", "backups", "deployments", "plugin_servers", "plugins", "servers"];
 
 /** Schema der ersten Version, damit die Migration bestehender Installationen mitgetestet wird. */
 const LEGACY = [
@@ -262,7 +262,7 @@ describe.skipIf(!databaseUrl)("Deploy, Rollback und Updates", () => {
       expect(await runUpdateCheck()).toMatchObject({ updated: ["Demo"], failed: [] });
       expect(await runUpdateCheck()).toMatchObject({ updated: [], failed: [] });
       expect(discord).toHaveLength(1);
-      expect((await db.dashboardStats()).updatesAvailable).toBe(0);
+      expect((await db.dashboardStats(null)).updatesAvailable).toBe(0);
     });
 
     it("versorgt später zugeordnete Server auch ohne neues Release", async () => {
@@ -288,7 +288,7 @@ describe.skipIf(!databaseUrl)("Deploy, Rollback und Updates", () => {
     it("zeigt Updates ohne Auto-Update nur an, bis man sie auslöst", async () => {
       const id = await addDemo(["Test1"], false);
       expect(await runUpdateCheck()).toMatchObject({ updated: [], available: ["demo"] });
-      expect((await db.dashboardStats()).updatesAvailable).toBe(1);
+      expect((await db.dashboardStats(null)).updatesAvailable).toBe(1);
       expect(await runUpdateCheck({ pluginIds: [id], force: true })).toMatchObject({ updated: ["Demo"] });
     });
 
@@ -344,7 +344,7 @@ describe.skipIf(!databaseUrl)("Deploy, Rollback und Updates", () => {
       expect(files()).toEqual(["Demo-1.0.jar"]);
       expect(signals()).toEqual(["restart", "restart"]);
       expect(discord).toHaveLength(1);
-      expect((await db.listDeployments(1))[0]).toMatchObject({ action: "rollback", status: "success", trigger: "auto" });
+      expect((await db.listDeployments({ scope: null }, 1))[0]).toMatchObject({ action: "rollback", status: "success", trigger: "auto" });
     });
 
     it("setzt nach einem Absturz zurück und startet den Server wieder", async () => {
@@ -562,9 +562,9 @@ describe.skipIf(!databaseUrl)("Deploy, Rollback und Updates", () => {
       await check();
     }
     await deployToServers([await server("Test2")], [await pack("Demo", "1.0")], manual);
-    expect(await db.countDeployments({ status: "success" })).toBe(2);
-    expect(await db.countDeployments({ serverId: (await server("Test2")).id })).toBe(1);
-    expect(await db.countDeployments({ search: "%" })).toBe(0);
-    expect((await db.listDeployments(1, 1, { search: "dem" }))[0].version).toBe("3");
+    expect(await db.countDeployments({ scope: null, status: "success" })).toBe(2);
+    expect(await db.countDeployments({ scope: null, serverId: (await server("Test2")).id })).toBe(1);
+    expect(await db.countDeployments({ scope: null, search: "%" })).toBe(0);
+    expect((await db.listDeployments({ scope: null, search: "dem" }, 1, 1))[0].version).toBe("3");
   });
 });

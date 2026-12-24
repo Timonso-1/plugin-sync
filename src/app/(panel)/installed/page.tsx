@@ -1,7 +1,9 @@
 import { Boxes, LoaderCircle } from "@/components/icons";
 import Link from "next/link";
 import { Suspense } from "react";
+import { DataTable } from "@/components/data-table";
 import { Alert, Badge, Card, Empty, PageHeader, type Tone } from "@/components/ui";
+import type { Ability } from "@/lib/permissions";
 import { listPlugins, listServers, type ServerRow } from "@/lib/db";
 import { findSuggestions } from "@/lib/detect";
 import { readInstalled, type InstalledJar } from "@/lib/inventory";
@@ -22,16 +24,16 @@ const STATE: Record<MatrixRow["state"], { tone: Tone; label: string }> = {
 };
 
 export default async function InstalledPage() {
-  await requireUser();
-  const servers = await listServers();
+  const { ability } = await requireUser();
+  const servers = ability.filter("view", await listServers());
 
   return (
-    <>
+    <div className="page">
       <PageHeader title="Bestand" subtitle="Welche Plugins in welcher Version auf den Servern liegen" />
       {servers.length === 0 ? (
         <Card>
-          <Empty icon={<Boxes size={20} />} title="Noch keine Server angelegt">
-            <Link href="/servers">Server hinzufügen</Link>
+          <Empty icon={<Boxes size={20} />} title="Keine Server">
+            <Link href="/servers">Zu den Servern</Link>
           </Empty>
         </Card>
       ) : (
@@ -44,14 +46,14 @@ export default async function InstalledPage() {
             </Card>
           }
         >
-          <Matrix servers={servers} />
+          <Matrix servers={servers} ability={ability} />
         </Suspense>
       )}
-    </>
+    </div>
   );
 }
 
-async function Matrix({ servers }: { servers: ServerRow[] }) {
+async function Matrix({ servers, ability }: { servers: ServerRow[]; ability: Ability }) {
   const results = await Promise.all(
     servers.map(async (server): Promise<{ server: ServerRow; jars?: InstalledJar[]; error?: string }> => {
       try {
@@ -67,16 +69,18 @@ async function Matrix({ servers }: { servers: ServerRow[] }) {
   let suggestions: Awaited<ReturnType<typeof findSuggestions>> = [];
   let detectError: string | null = null;
   try {
-    suggestions = await findSuggestions(
-      readable.map(({ id, jars }) => ({ server: { id }, jars })),
-      await listPlugins(),
-    );
+    if (ability.can("managePlugins")) {
+      suggestions = await findSuggestions(
+        ability.filter("deploy", readable).map(({ id, jars }) => ({ server: { id }, jars })),
+        await listPlugins(),
+      );
+    }
   } catch (error) {
     detectError = errorMessage(error);
   }
 
   return (
-    <div className="stack page-body">
+    <div className="stack">
       {results.map(({ server, error }) =>
         error ? (
           <Alert key={server.id} tone="danger">
@@ -99,51 +103,39 @@ async function Matrix({ servers }: { servers: ServerRow[] }) {
         />
       )}
       <Card title="Installierte Plugins" subtitle={`${rows.length} Plugins auf ${readable.length} Servern`} flush>
-        {rows.length === 0 ? (
-          <Empty icon={<Boxes size={20} />} title="Keine Plugins gefunden" />
-        ) : (
-          <div className="table-wrap">
-            <table className="matrix">
-              <thead>
-                <tr>
-                  <th scope="col">Plugin</th>
-                  {readable.map((server) => (
-                    <th key={server.id} scope="col">
-                      {server.name}
-                    </th>
-                  ))}
-                  <th scope="col">Stand</th>
-                  <th scope="col">
-                    <span className="sr-only">Aktionen</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.name}>
-                    <th scope="row">{row.name}</th>
-                    {readable.map((server) => (
-                      <td key={server.id} className="mono">
-                        {row.versions.get(server.id)?.join(", ") ?? <span className="faint">fehlt</span>}
-                      </td>
-                    ))}
-                    <td>
-                      <Badge tone={STATE[row.state].tone}>{STATE[row.state].label}</Badge>
-                    </td>
-                    <td>
-                      <RemoveForm
-                        plugin={row.name}
-                        servers={readable
-                          .filter((server) => row.versions.has(server.id))
-                          .map(({ id, name }) => ({ id, name }))}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <DataTable
+          searchLabel="Plugin suchen"
+          columns={[
+            { key: "name", label: "Plugin", sortable: true },
+            ...readable.map((server) => ({ key: `server-${server.id}`, label: server.name })),
+            { key: "state", label: "Stand", sortable: true },
+            { key: "actions", label: "", align: "end" as const },
+          ]}
+          rows={rows.map((row) => {
+            const removable = ability.filter("remove", readable).filter((server) => row.versions.has(server.id));
+            return {
+              id: row.name,
+              text: row.name,
+              sort: { name: row.name, state: STATE[row.state].label },
+              cells: {
+                name: <strong>{row.name}</strong>,
+                ...Object.fromEntries(
+                  readable.map((server) => [
+                    `server-${server.id}`,
+                    <span key={server.id} className="mono">
+                      {row.versions.get(server.id)?.join(", ") ?? <span className="faint">fehlt</span>}
+                    </span>,
+                  ]),
+                ),
+                state: <Badge tone={STATE[row.state].tone}>{STATE[row.state].label}</Badge>,
+                actions: removable.length > 0 && (
+                  <RemoveForm plugin={row.name} servers={removable.map(({ id, name }) => ({ id, name }))} />
+                ),
+              },
+            };
+          })}
+          empty={<Empty icon={<Boxes size={20} />} title="Keine Plugins gefunden" />}
+        />
       </Card>
     </div>
   );
