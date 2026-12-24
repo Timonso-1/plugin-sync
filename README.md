@@ -15,7 +15,7 @@ Dateinamens.
 - **Wartungsfenster**: automatische Updates nur zu bestimmten Zeiten und auf Wunsch nur, wenn niemand online ist
 - **Bestand**: Gegenüberstellung, welches Plugin in welcher Version auf welchem Server liegt, mit Entfernen und
   Erkennung von Modrinth-Plugins
-- **Serverseite**: Version, Spieler, Auslastung, alle installierten Plugins samt Ladefehlern, Backups und Verlauf
+- **Serverseite**: Auslastung und offene Punkte auf einen Blick, dazu Tabs für Plugins, Verlauf, Backups und Details
 - **Aufgaben**: alles, was im Hintergrund läuft, mit Log
 - **Verlauf**: jede Aktion pro Server und Plugin, mit Filter
 - **Protokoll**: wer sich angemeldet und was ausgelöst hat, auch abgelehnte Anmeldungen, 180 Tage lang

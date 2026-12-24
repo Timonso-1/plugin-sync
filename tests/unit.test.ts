@@ -6,6 +6,7 @@ import type { InstalledJar } from "@/lib/inventory";
 import { readPluginMeta } from "@/lib/jar";
 import { buildMatrix } from "@/lib/matrix";
 import { buildUpdateEmbeds } from "@/lib/notify";
+import { inspectPlugins, needsAttention } from "@/lib/plugin-health";
 import { ping } from "@/lib/players";
 import { inWindow, planRollout } from "@/lib/rollout";
 import { concerns, findLoadErrors } from "@/lib/server-log";
@@ -234,3 +235,33 @@ it.each([
   [1536, "1,5 KB"],
   [6 * 1024 ** 3, "6 GB"],
 ])("formatBytes %i", (bytes, expected) => expect(formatBytes(bytes)).toBe(expected));
+
+describe("inspectPlugins", () => {
+  const jar = (name: string | null, version: string | null, file = `${name}.jar`) => ({
+    file: { name: file, size: 1, is_file: true, modified_at: "" },
+    meta: name === null ? null : { name, version, kind: "paper" as const },
+    sha512: "",
+  });
+  const watch = (name: string, installed: string | null, latest: string | null) =>
+    ({ plugin: { id: 1, name, ref: name, latest_version: latest }, entry: { installed_version: installed } }) as never;
+
+  it("stellt Probleme nach vorn und erkennt jeden Stand", () => {
+    const list = inspectPlugins(
+      [jar("Alt", "1"), jar("Neu", "2"), jar("Frei", "1"), jar("Kaputt", "1"), jar("Twin", "1", "a.jar"), jar("twin", "2", "b.jar"), jar(null, null, "lib.jar")],
+      [watch("alt", "1", "2"), watch("Neu", "2", "2"), watch("Fehlt", null, "1")],
+      findLoadErrors("[12:00:00 ERROR]: Error occurred while enabling Kaputt v1 (Is it up to date?)"),
+    );
+    expect(list.map((info) => [info.name, info.state])).toEqual([
+      ["Kaputt", "failed"],
+      ["twin", "duplicate"],
+      ["Twin", "duplicate"],
+      ["lib.jar", "unreadable"],
+      ["Alt", "update"],
+      ["Fehlt", "missing"],
+      ["Frei", "unwatched"],
+      ["Neu", "current"],
+    ]);
+    expect(list.filter(needsAttention)).toHaveLength(5);
+    expect(list[0].detail).toBe("Error occurred while enabling Kaputt v1 (Is it up to date?)");
+  });
+});
