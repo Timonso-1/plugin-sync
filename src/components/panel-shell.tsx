@@ -32,10 +32,13 @@ function writeCollapsed(collapsed: boolean) {
 
 export function PanelShell({
   user,
+  modules,
   signOutAction,
   children,
 }: {
   user: ShellUser;
+  /** Eingeschaltete Module. */
+  modules: string[];
   signOutAction: () => Promise<void>;
   children: ReactNode;
 }) {
@@ -91,7 +94,7 @@ export function PanelShell({
                   <ChevronDown size={14} className={closed ? "rotate" : undefined} />
                 </button>
                 {!closed &&
-                  group.items.map((item) => {
+                  group.items.filter((item) => !item.module || modules.includes(item.module)).map((item) => {
                     const Icon = item.icon;
                     const isActive = active?.item.href === item.href;
                     return (

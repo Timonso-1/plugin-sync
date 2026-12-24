@@ -2,6 +2,9 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Ein weiterer Versuch der Aufgabe würde nichts ändern oder schaden. */
+export class PermanentError extends Error {}
+
 export function splitList(value: string | null | undefined): string[] {
   return (value ?? "")
     .split(",")

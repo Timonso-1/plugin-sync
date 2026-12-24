@@ -1,7 +1,10 @@
 import { getServer, listStartChecks } from "../lib/db";
 import { enqueueStartCheck } from "../lib/deploy";
-import { pruneJobs } from "../lib/jobs";
+import { enqueue, pruneJobs } from "../lib/jobs";
 import { enqueueUpdateCheck } from "../lib/updater";
+import { getModuleConfig } from "../modules/config";
+import { listActive } from "../modules/pr-server/store";
+import { enqueueSoftwareCheck } from "../modules/server-updater/service";
 
 export interface Schedule {
   name: string;
@@ -27,8 +30,19 @@ async function resumeStartChecks(): Promise<void> {
   }
 }
 
+async function softwareCheck(): Promise<void> {
+  if ((await getModuleConfig("server-updater")).enabled) await enqueueSoftwareCheck();
+}
+
+async function prCleanup(): Promise<void> {
+  if (!(await listActive()).length) return;
+  await enqueue({ type: "pr-cleanup", title: "PR-Testserver aufräumen", dedupeKey: "pr-cleanup", lockKey: "pr-cleanup" });
+}
+
 export const schedules: Schedule[] = [
   { name: "update-check", everyMs: updateInterval, firstMs: MINUTE, run: () => enqueueUpdateCheck() },
   { name: "start-checks", everyMs: () => 5 * MINUTE, firstMs: 10_000, run: resumeStartChecks },
+  { name: "software-check", everyMs: () => 60 * MINUTE, firstMs: 2 * MINUTE, run: softwareCheck },
+  { name: "pr-cleanup", everyMs: () => 10 * MINUTE, firstMs: MINUTE, run: prCleanup },
   { name: "prune-jobs", everyMs: () => 24 * 60 * MINUTE, firstMs: 5 * MINUTE, run: pruneJobs },
 ];

@@ -1,10 +1,12 @@
 import type { LucideIcon } from "lucide-react";
-import { Boxes, History, LayoutDashboard, ListChecks, Puzzle, Server, Upload } from "./icons";
+import { Boxes, Cpu, GitPullRequest, History, LayoutDashboard, ListChecks, Puzzle, Server, Settings, Upload } from "./icons";
 
 export interface NavItem {
   href: string;
   label: string;
   icon: LucideIcon;
+  /** Nur sichtbar, wenn dieses Modul eingeschaltet ist. */
+  module?: string;
 }
 
 export interface NavGroup {
@@ -21,13 +23,16 @@ export const NAV: NavGroup[] = [
       { href: "/plugins", label: "Plugins", icon: Puzzle },
       { href: "/servers", label: "Server", icon: Server },
       { href: "/installed", label: "Bestand", icon: Boxes },
+      { href: "/software", label: "Server-Software", icon: Cpu, module: "server-updater" },
+      { href: "/pr-servers", label: "PR-Testserver", icon: GitPullRequest, module: "pr-server" },
     ],
   },
   {
-    label: "Protokoll",
+    label: "System",
     items: [
       { href: "/deployments", label: "Verlauf", icon: History },
       { href: "/jobs", label: "Aufgaben", icon: ListChecks },
+      { href: "/settings", label: "Einstellungen", icon: Settings },
     ],
   },
 ];

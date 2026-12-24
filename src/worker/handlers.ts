@@ -1,5 +1,7 @@
 import { runStartCheck } from "../lib/start-check";
 import { runUpdateCheck, type UpdateOptions } from "../lib/updater";
+import { cleanupPrServers, deletePr, deployPr, type DeleteReason } from "../modules/pr-server/service";
+import { checkSoftware, detectSoftware, updateServerSoftware } from "../modules/server-updater/service";
 
 export interface JobContext {
   jobId: number;
@@ -19,4 +21,13 @@ export const handlers: Record<string, JobHandler> = {
     if (summary.failed.length) throw new Error(`Fehler bei ${summary.failed.join(", ")}`);
   },
   "start-check": (payload, context) => runStartCheck(Number(payload.serverId), context),
+
+  "software-detect": (payload, context) => detectSoftware(Number(payload.serverId), context),
+  "software-check": (_, context) => checkSoftware(context),
+  "software-update": (payload, context) =>
+    updateServerSoftware(payload as Parameters<typeof updateServerSoftware>[0], context),
+
+  "pr-deploy": (payload, context) => deployPr(payload as { repo: string; number: number }, context),
+  "pr-delete": (payload, context) => deletePr(payload as { id: number; reason: DeleteReason }, context),
+  "pr-cleanup": (_, context) => cleanupPrServers(context),
 };

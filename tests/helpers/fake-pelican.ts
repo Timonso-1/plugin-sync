@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -37,6 +38,10 @@ export class FakePelican {
   /** Wird beim nächsten passenden Aufruf ausgelöst und danach entfernt. */
   failNext: Failure[] = [];
   url = "";
+  /** Server, wie sie die Application-API sieht. Schlüssel ist die numerische ID. */
+  readonly panelServers = new Map<number, { identifier: string; external_id: string | null; body: Record<string, unknown> }>();
+  readonly databases = new Map<number, string>();
+  failBackups = false;
   private http!: Server;
   private clock = 0;
 
@@ -126,6 +131,11 @@ export class FakePelican {
       return { json: {} };
     }
 
+    if (url.pathname.startsWith("/api/application/")) {
+      if (request.headers.authorization !== "Bearer app-key") return { status: 401, json: {} };
+      return this.application(request.method!, url, body);
+    }
+
     // --- Panel ---
     if (request.headers.authorization !== "Bearer test-key") return { status: 401, json: {} };
     if (url.pathname === "/api/client") {
@@ -133,12 +143,75 @@ export class FakePelican {
         json: { data: [...this.servers].map(([identifier, { name }]) => ({ attributes: { identifier, name } })) },
       };
     }
+    if (url.pathname === "/api/client/account") return { json: { attributes: { uuid: "user-uuid" } } };
+    const details = url.pathname.match(/^\/api\/client\/servers\/([^/]+)$/);
+    if (details) {
+      const found = this.servers.get(details[1]);
+      if (!found) return { status: 404, json: {} };
+      const allocation = { ip: "10.0.0.1", ip_alias: null, port: 25601, is_default: true };
+      return {
+        json: {
+          attributes: {
+            status: found.status,
+            is_installing: false,
+            relationships: { allocations: { data: [{ attributes: allocation }] } },
+          },
+        },
+      };
+    }
     const match = url.pathname.match(/^\/api\/client\/servers\/([^/]+)\/(.+)$/);
     const server = match && this.servers.get(match[1]);
     if (!match || !server) return { status: 404, json: {} };
     const [, id, action] = match;
 
+    const backup = action.match(/^backups\/([^/]+)(\/restore)?$/);
+    if (backup) {
+      const files = server.backups.get(backup[1]);
+      if (!files) return { status: 404, json: {} };
+      if (request.method === "DELETE") {
+        server.backups.delete(backup[1]);
+        return { status: 204 };
+      }
+      if (backup[2]) {
+        // Wings stoppt den Server nicht selbst. Zurückspielen bei laufendem Server wäre ein Fehler im Ablauf.
+        if (server.state !== "offline") return { status: 500, json: { error: "server is running" } };
+        server.files.clear();
+        for (const [name, file] of files) server.files.set(name, file);
+        return { status: 204 };
+      }
+      return { json: { attributes: { uuid: backup[1], is_successful: true, completed_at: "2026-01-01T00:00:00Z" } } };
+    }
+
     switch (action) {
+      case "backups": {
+        if (this.failBackups) return { status: 400, json: { error: "limit" } };
+        const uuid = randomUUID();
+        server.backups.set(uuid, new Map(server.files));
+        return { json: { attributes: { uuid, is_successful: false, completed_at: null } } };
+      }
+      case "files/write":
+        this.put(id, url.searchParams.get("file")!, body);
+        return { status: 204 };
+      case "files/create-folder": {
+        const { root, name } = JSON.parse(body.toString()) as { root: string; name: string };
+        server.directories.add(path.posix.join("/", root, name));
+        return { status: 204 };
+      }
+      case "databases":
+        return {
+          json: {
+            data: [
+              {
+                attributes: {
+                  host: { address: "10.0.0.2", port: 3306 },
+                  name: "s1_test",
+                  username: "u1",
+                  relationships: { password: { attributes: { password: "test-db-pw" } } },
+                },
+              },
+            ],
+          },
+        };
       case "files/list": {
         if (this.shouldFail("list")) return { status: 500, json: {} };
         const directory = path.posix.join("/", url.searchParams.get("directory")!);
@@ -201,5 +274,61 @@ export class FakePelican {
       default:
         return { status: 404, json: {} };
     }
+  }
+
+  private application(method: string, url: URL, body: Buffer): { status?: number; json?: unknown } {
+    const route = url.pathname.replace("/api/application", "");
+    const view = (id: number) => {
+      const server = this.panelServers.get(id);
+      return server
+        ? { json: { attributes: { id, identifier: server.identifier, external_id: server.external_id } } }
+        : { status: 404, json: {} };
+    };
+    if (route === "/users") return { json: { data: [{ attributes: { id: 7, uuid: "user-uuid" } }] } };
+    if (route.startsWith("/eggs/")) {
+      const variables = { data: [{ attributes: { env_variable: "SERVER_JARFILE", default_value: "server.jar" } }] };
+      return { json: { attributes: { relationships: { variables } } } };
+    }
+    if (route.startsWith("/nodes/")) {
+      const data = [
+        { attributes: { id: 1, port: 25565, assigned: false } },
+        { attributes: { id: 2, port: 25601, assigned: true } },
+        { attributes: { id: 3, port: 25602, assigned: false } },
+      ];
+      return { json: { data, meta: { pagination: { total_pages: 1 } } } };
+    }
+    if (route === "/servers" && method === "POST") {
+      const input = JSON.parse(body.toString()) as Record<string, unknown> & { external_id: string; name: string };
+      const id = 100 + this.panelServers.size;
+      const identifier = `new${id}`;
+      this.panelServers.set(id, { identifier, external_id: input.external_id, body: input });
+      const server = this.addServer(identifier, input.name, "offline");
+      // Frisch installiert gibt es noch keinen Plugin-Ordner
+      server.directories = new Set(["/", "/logs"]);
+      this.put(identifier, "/server.jar", Buffer.from("jar"));
+      return { status: 201, ...view(id) };
+    }
+    const external = route.match(/^\/servers\/external\/(.+)$/);
+    if (external) {
+      const found = [...this.panelServers].find(([, server]) => server.external_id === decodeURIComponent(external[1]));
+      return found ? view(found[0]) : { status: 404, json: {} };
+    }
+    const single = route.match(/^\/servers\/(\d+)(\/databases)?$/);
+    if (single) {
+      const id = Number(single[1]);
+      if (single[2]) {
+        if (method === "POST") this.databases.set(id, body.toString());
+        return { json: { data: this.databases.has(id) ? [{}] : [] } };
+      }
+      if (method === "DELETE") {
+        const server = this.panelServers.get(id);
+        if (!server) return { status: 404, json: {} };
+        this.servers.delete(server.identifier);
+        this.panelServers.delete(id);
+        return { status: 204 };
+      }
+      return view(id);
+    }
+    return { status: 404, json: {} };
   }
 }

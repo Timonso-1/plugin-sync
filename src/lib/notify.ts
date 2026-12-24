@@ -89,3 +89,7 @@ export function notifyUpdates(report: UpdateReport): Promise<void> {
 export function notifyProblem(title: string, description: string): Promise<void> {
   return send([{ title: title.slice(0, 200), description: clean(description, 1500), color: COLORS.danger }]);
 }
+
+export function notifyInfo(title: string, description: string): Promise<void> {
+  return send([{ title: title.slice(0, 200), description: clean(description, 1500), color: COLORS.success }]);
+}
