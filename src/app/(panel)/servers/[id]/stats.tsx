@@ -3,7 +3,7 @@ import { Cpu, Power, Puzzle, Users } from "@/components/icons";
 import { StatCards } from "@/components/stat-cards";
 import type { PluginInfo } from "@/lib/plugin-health";
 import type { ServerOverview } from "@/lib/server-overview";
-import { describeState } from "./state";
+import { describeState } from "../state";
 
 type Plugins = PluginInfo[] | string;
 

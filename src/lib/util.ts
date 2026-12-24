@@ -126,3 +126,9 @@ export function formatDuration(ms: number): string {
   if (days) return `${days} ${days === 1 ? "Tag" : "Tage"}${hours ? ` ${hours} Std.` : ""}`;
   return hours ? `${hours} Std.${rest ? ` ${rest} Min.` : ""}` : `${rest} Min.`;
 }
+
+export const MB = 1024 * 1024;
+
+export function formatPercent(value: number): string {
+  return `${value.toLocaleString("de-DE", { maximumFractionDigits: 1 })} %`;
+}

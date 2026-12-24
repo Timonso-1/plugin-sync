@@ -17,7 +17,7 @@ import { RestartServer, serverMenu } from "../server-menu";
 import DetailsTab from "./details-tab";
 import OverviewTab from "./overview-tab";
 import PluginsTab from "./plugins-tab";
-import { describeState } from "./state";
+import { describeState } from "../state";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Server" };

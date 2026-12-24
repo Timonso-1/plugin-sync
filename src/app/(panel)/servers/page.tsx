@@ -1,16 +1,15 @@
-import { Clock, Plus, RotateCw, Server, ShieldCheck } from "@/components/icons";
-import Link from "next/link";
+import { Suspense } from "react";
 import { importServer } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
-import { DataTable } from "@/components/data-table";
-import { RowMenu } from "@/components/row-menu";
-import { ServerState } from "@/components/server-state";
+import { Plus, Power, RefreshCw, Server, TriangleAlert, Users } from "@/components/icons";
 import { StatCards } from "@/components/stat-cards";
-import { Alert, Badge, Card, Empty, PageHeader } from "@/components/ui";
-import { listAssignments, listServers, type ServerRow } from "@/lib/db";
+import { Alert, Card, Empty, PageHeader } from "@/components/ui";
+import { dashboardStats, listAssignments, listPlugins, listServers } from "@/lib/db";
 import { listPelicanServers, type PelicanServer } from "@/lib/pelican";
+import { loadOverview, type ServerOverview } from "@/lib/server-overview";
 import { requireUser } from "@/lib/session";
 import { errorMessage } from "@/lib/util";
+import { ServerCard } from "./server-card";
 import { AddServerDialog } from "./server-dialogs";
 import { serverMenu } from "./server-menu";
 
@@ -19,124 +18,124 @@ export const metadata = { title: "Server" };
 
 export default async function ServersPage() {
   const { ability } = await requireUser();
-  const [allServers, assignments] = await Promise.all([listServers(), listAssignments()]);
+  const [allServers, assignments, plugins] = await Promise.all([listServers(), listAssignments(), listPlugins()]);
   const servers = ability.filter("view", allServers);
   const manage = ability.can("manageServers");
+  // Jede Karte wartet nur auf ihren eigenen Server
+  const overviews = new Map(servers.map((server) => [server.id, loadOverview(server)]));
+  const { errors24h } = await dashboardStats(servers.map((server) => server.id));
 
-  let available: PelicanServer[] = [];
-  let remoteError: string | null = null;
-  if (manage) {
-    try {
-      const known = new Set(allServers.map((server) => server.pelican_id));
-      available = (await listPelicanServers()).filter((server) => !known.has(server.identifier));
-    } catch (error) {
-      remoteError = errorMessage(error);
-    }
-  }
+  const latest = new Map(plugins.map((plugin) => [plugin.id, plugin.latest_version]));
+  const assignedTo = (serverId: number) => assignments.filter((entry) => entry.server_id === serverId);
+  const updatesFor = (serverId: number) =>
+    assignedTo(serverId).filter((entry) => {
+      const version = latest.get(entry.plugin_id) ?? null;
+      return version !== null && entry.installed_version !== version;
+    }).length;
+  const counts = { updates: servers.reduce((sum, server) => sum + updatesFor(server.id), 0), errors: errors24h };
 
   return (
     <div className="page">
-      <PageHeader title="Server" subtitle="Zielserver aus deinem Pelican-Panel" aside={manage && <AddServerDialog />} />
-      {remoteError && <Alert tone="danger">Pelican nicht erreichbar: {remoteError}</Alert>}
+      <PageHeader title="Server" subtitle="Deine Minecraft-Server aus Pelican" aside={manage && <AddServerDialog />} />
 
-      <StatCards
-        cards={[
-          { label: "Server", value: servers.length, icon: <Server size={18} />, tone: "accent" },
-          {
-            label: "Testserver zuerst",
-            value: servers.filter((server) => server.canary).length,
-            icon: <ShieldCheck size={18} />,
-            tone: "info",
-          },
-          {
-            label: "Mit Startprüfung",
-            value: servers.filter((server) => server.start_check).length,
-            icon: <RotateCw size={18} />,
-            tone: "success",
-          },
-          {
-            label: "Mit Wartungsfenster",
-            value: servers.filter((server) => server.window_start).length,
-            icon: <Clock size={18} />,
-          },
-        ]}
-      />
-
-      {available.length > 0 && (
-        <Card title="Aus Pelican übernehmen" subtitle="Dein API-Key sieht diese Server, sie sind hier aber noch nicht angelegt" flush>
-          <ul className="list">
-            {available.map((server) => (
-              <li key={server.identifier} className="list-row">
-                <div className="list-main">
-                  <div className="list-title">{server.name}</div>
-                  <div className="list-sub mono">{server.identifier}</div>
-                </div>
-                <ActionButton action={importServer.bind(null, server.identifier)} variant="secondary">
-                  <Plus size={14} /> Übernehmen
-                </ActionButton>
-              </li>
-            ))}
-          </ul>
+      {servers.length === 0 ? (
+        <Card>
+          <Empty icon={<Server size={20} />} title="Noch keine Server">
+            {manage ? "Übernimm sie aus Pelican oder leg sie von Hand an." : "Dir ist noch kein Server freigegeben."}
+          </Empty>
         </Card>
+      ) : (
+        <>
+          <Suspense fallback={<Stats total={servers.length} {...counts} />}>
+            <LoadedStats overviews={[...overviews.values()]} {...counts} />
+          </Suspense>
+          <div className="server-grid">
+            {servers.map((server) => (
+              <ServerCard
+                key={server.id}
+                server={server}
+                overview={overviews.get(server.id)!}
+                plugins={assignedTo(server.id).length}
+                updates={updatesFor(server.id)}
+                menu={serverMenu(server, ability)}
+              />
+            ))}
+          </div>
+        </>
       )}
 
-      <Card title="Angelegte Server" subtitle="Klick auf einen Server zeigt Plugins, Backups und Verlauf" flush>
-        <DataTable
-          searchLabel="Server suchen"
-          columns={[
-            { key: "name", label: "Server", sortable: true },
-            { key: "state", label: "Status" },
-            { key: "plugins", label: "Plugins", sortable: true, wide: true },
-            { key: "updates", label: "Automatische Updates", wide: true },
-            { key: "menu", label: "", align: "end" },
-          ]}
-          rows={servers.map((server) => {
-            const plugins = assignments.filter((entry) => entry.server_id === server.id).length;
-            const menu = serverMenu(server, ability);
-            return {
-              id: server.id,
-              href: `/servers/${server.id}`,
-              text: `${server.name} ${server.pelican_id}`,
-              sort: { name: server.name, plugins },
-              cells: {
-                name: (
-                  <div className="cell-main">
-                    <Link href={`/servers/${server.id}`}>{server.name}</Link>
-                    <span className="mono">{server.pelican_id}</span>
-                  </div>
-                ),
-                state: <ServerState pelicanId={server.pelican_id} />,
-                plugins,
-                updates: <UpdateRules server={server} />,
-                menu: menu && <RowMenu label={`Aktionen für ${server.name}`}>{menu}</RowMenu>,
-              },
-            };
-          })}
-          empty={
-            <Empty icon={<Server size={20} />} title="Noch keine Server">
-              {manage ? "Übernimm sie aus Pelican oder leg sie von Hand an." : "Dir ist noch kein Server freigegeben."}
-            </Empty>
-          }
-        />
-      </Card>
+      {manage && (
+        <Suspense>
+          <Available known={allServers.map((server) => server.pelican_id)} />
+        </Suspense>
+      )}
     </div>
   );
 }
 
-function UpdateRules({ server }: { server: ServerRow }) {
+interface Counts {
+  updates: number;
+  errors: number;
+}
+
+function Stats({ total, running, players, updates, errors }: Counts & { total: number; running?: number; players?: number | string }) {
   return (
-    <span className="badges">
-      {Boolean(server.canary) && <Badge tone="info">Testserver zuerst</Badge>}
-      {server.window_start && (
-        <Badge>
-          {server.window_start} bis {server.window_end}
-        </Badge>
-      )}
-      {Boolean(server.only_empty) && <Badge>Nur ohne Spieler</Badge>}
-      {!server.auto_restart && <Badge tone="warning">Kein Neustart</Badge>}
-      {!server.canary && !server.window_start && !server.only_empty && Boolean(server.auto_restart) && (
-        <span className="muted">Jederzeit</span>
-      )}
-    </span>
+    <StatCards
+      cards={[
+        {
+          label: "Server laufen",
+          value: running === undefined ? "..." : `${running} / ${total}`,
+          icon: <Power size={18} />,
+          tone: running === undefined ? "neutral" : running === total ? "success" : "warning",
+        },
+        { label: "Spieler online", value: players ?? "...", icon: <Users size={18} />, tone: "info" },
+        { label: "Updates offen", value: updates, icon: <RefreshCw size={18} />, tone: updates > 0 ? "warning" : "neutral" },
+        { label: "Fehler in 24 Stunden", value: errors, icon: <TriangleAlert size={18} />, tone: errors > 0 ? "danger" : "neutral" },
+      ]}
+    />
+  );
+}
+
+async function LoadedStats({ overviews, ...counts }: Counts & { overviews: Promise<ServerOverview>[] }) {
+  const loaded = await Promise.all(overviews);
+  const running = loaded.filter(({ status }) => status?.state === "running");
+  const answers = running.flatMap(({ ping }) => (ping ? [ping.online] : []));
+  // Antwortet kein laufender Server, wäre 0 eine falsche Aussage
+  const unknown = running.length > 0 && answers.length === 0;
+  return (
+    <Stats
+      total={loaded.length}
+      running={running.length}
+      players={unknown ? "Unbekannt" : answers.reduce((sum, online) => sum + online, 0)}
+      {...counts}
+    />
+  );
+}
+
+/** Server, die der API-Key sieht, die hier aber noch fehlen. */
+async function Available({ known }: { known: string[] }) {
+  let available: PelicanServer[];
+  try {
+    available = (await listPelicanServers()).filter((server) => !known.includes(server.identifier));
+  } catch (error) {
+    return <Alert tone="danger">Pelican nicht erreichbar: {errorMessage(error)}</Alert>;
+  }
+  if (!available.length) return null;
+  return (
+    <Card title="Noch nicht übernommen" subtitle="Diese Server gibt es in Pelican, aber noch nicht in PluginSync" flush>
+      <ul className="list">
+        {available.map((server) => (
+          <li key={server.identifier} className="list-row">
+            <div className="list-main">
+              <div className="list-title">{server.name}</div>
+              <div className="list-sub mono">{server.identifier}</div>
+            </div>
+            <ActionButton action={importServer.bind(null, server.identifier)} variant="secondary">
+              <Plus size={14} /> Übernehmen
+            </ActionButton>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
