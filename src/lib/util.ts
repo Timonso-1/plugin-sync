@@ -9,6 +9,41 @@ export function splitList(value: string | null | undefined): string[] {
     .filter(Boolean);
 }
 
+/** Führt work für alle Einträge aus, aber höchstens limit gleichzeitig. Reihenfolge bleibt erhalten. */
+export async function mapLimit<T, R>(items: T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await work(items[index]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+/** Nimmt neben "owner/repo" bzw. dem Slug auch die komplette Projekt-URL an. Gibt null zurück, wenn nichts passt. */
+export function parseSourceRef(source: "github" | "modrinth", value: string): string | null {
+  const input = value.trim();
+  if (source === "github") {
+    const path = input.replace(/^(https?:\/\/)?(www\.)?github\.com\//i, "").replace(/\.git$/, "");
+    const [owner, repo] = path.split("/");
+    const valid = (part: string | undefined) => part !== undefined && /^[\w.-]+$/.test(part) && !/^\.+$/.test(part);
+    const isUrl = path !== input;
+    if (!valid(owner) || !valid(repo) || (!isUrl && path.split("/").length !== 2)) return null;
+    return `${owner}/${repo}`;
+  }
+  const slug = input.match(/modrinth\.com\/[a-z]+\/([^/?#]+)/i)?.[1] ?? input;
+  return /^[\w!@$()`.+,"\-']{3,64}$/.test(slug) ? slug : null;
+}
+
+/** Nur der reine Dateiname mit .jar-Endung, sonst null. Verhindert Pfade wie "../server.jar". */
+export function safeJarName(value: string): string | null {
+  const name = value.split(/[\\/]/).pop()?.trim() ?? "";
+  return /^[^\x00-\x1f]{1,200}\.jar$/i.test(name) && !name.startsWith(".") ? name : null;
+}
+
 const TIME_ZONE = process.env.TZ_DISPLAY ?? "Europe/Berlin";
 
 /** Die Datenbank liefert UTC als "YYYY-MM-DD HH:MM:SS" ohne Zeitzone. */

@@ -1,16 +1,21 @@
-import { Plus, Server, Trash2 } from "@/components/icons";
-import { importServer, removeServer } from "@/app/actions";
+import { Plus, RotateCw, Server, Trash2 } from "@/components/icons";
+import { Suspense } from "react";
+import { importServer, removeServer, restartServer } from "@/app/actions";
+import { ActionButton } from "@/components/action-button";
 import { SubmitButton } from "@/components/submit-button";
-import { Alert, Card, Empty, PageHeader } from "@/components/ui";
+import { Alert, Badge, Card, Empty, PageHeader } from "@/components/ui";
 import { listServers } from "@/lib/db";
-import { listPelicanServers, type PelicanServer } from "@/lib/pelican";
+import { listPelicanServers, serverState, type PelicanServer } from "@/lib/pelican";
+import { requireUser } from "@/lib/session";
 import { errorMessage } from "@/lib/util";
 import AddServerForm from "./add-server-form";
+import EditServerForm from "./edit-server-form";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Server" };
 
 export default async function ServersPage() {
+  await requireUser();
   const servers = await listServers();
 
   let remote: PelicanServer[] = [];
@@ -36,23 +41,42 @@ export default async function ServersPage() {
           ) : (
             <ul className="list">
               {servers.map((server) => (
-                <li key={server.id} className="list-row">
-                  <div className="list-main">
-                    <div className="list-title">{server.name}</div>
-                    <div className="list-sub">
-                      <span className="mono">{server.pelican_id}</span> · {server.plugin_dir}
+                <li key={server.id} className="plugin-row">
+                  <div className="plugin-head">
+                    <div className="list-main">
+                      <div className="list-title">
+                        {server.name}
+                        <Suspense fallback={<Badge>Status...</Badge>}>
+                          <StateBadge pelicanId={server.pelican_id} />
+                        </Suspense>
+                      </div>
+                      <div className="list-sub">
+                        <span className="mono">{server.pelican_id}</span> · {server.plugin_dir}
+                        {!server.auto_restart && " · kein automatischer Neustart"}
+                      </div>
+                    </div>
+                    <div className="row-actions">
+                      <ActionButton
+                        action={restartServer.bind(null, server.id)}
+                        variant="secondary"
+                        pendingLabel="Starte neu..."
+                        confirm={`${server.name} jetzt neu starten?`}
+                      >
+                        <RotateCw size={13} /> Neustart
+                      </ActionButton>
+                      <form action={removeServer.bind(null, server.id)}>
+                        <SubmitButton
+                          variant="ghost"
+                          size="sm"
+                          title={`${server.name} entfernen`}
+                          confirm={`${server.name} aus PluginSync entfernen? Auf dem Server selbst wird nichts gelöscht. Backups bleiben dort liegen, lassen sich hier aber nicht mehr zurückspielen.`}
+                        >
+                          <Trash2 size={14} />
+                        </SubmitButton>
+                      </form>
                     </div>
                   </div>
-                  <form action={removeServer.bind(null, server.id)}>
-                    <SubmitButton
-                      variant="ghost"
-                      size="sm"
-                      title="Entfernen"
-                      confirm={`${server.name} aus PluginSync entfernen? Auf dem Server selbst wird nichts gelöscht.`}
-                    >
-                      <Trash2 size={14} />
-                    </SubmitButton>
-                  </form>
+                  <EditServerForm server={server} />
                 </li>
               ))}
             </ul>
@@ -91,4 +115,18 @@ export default async function ServersPage() {
       </div>
     </>
   );
+}
+
+const STATES: Record<string, { tone: "success" | "warning" | "neutral"; label: string }> = {
+  running: { tone: "success", label: "Läuft" },
+  starting: { tone: "warning", label: "Startet" },
+  stopping: { tone: "warning", label: "Stoppt" },
+  offline: { tone: "neutral", label: "Offline" },
+};
+
+async function StateBadge({ pelicanId }: { pelicanId: string }) {
+  const state = await serverState(pelicanId).catch(() => null);
+  if (state === null) return <Badge tone="danger">Nicht erreichbar</Badge>;
+  const { tone, label } = STATES[state] ?? { tone: "neutral" as const, label: state };
+  return <Badge tone={tone}>{label}</Badge>;
 }

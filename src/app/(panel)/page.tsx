@@ -1,16 +1,16 @@
 import { History, Puzzle, Server, TriangleAlert } from "@/components/icons";
 import Link from "next/link";
-import { auth } from "@/auth";
 import { Badge, Card, Empty, Stat, StatusBadge } from "@/components/ui";
 import { dashboardStats, listDeployments, listPlugins, listServers, pluginsWithErrors } from "@/lib/db";
+import { requireUser } from "@/lib/session";
 import { formatDateTime, formatRelative, formatToday } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
-  const session = await auth();
-  const firstName = (session?.user?.name ?? "").split(" ")[0];
+  const user = await requireUser();
+  const firstName = (user.name ?? "").split(" ")[0];
 
   const [stats, recent, failing, servers, plugins] = await Promise.all([
     dashboardStats(),
@@ -35,13 +35,17 @@ export default async function DashboardPage() {
       <div className="stats">
         <Stat label="Server" value={stats.servers} />
         <Stat label="Plugins" value={stats.plugins} hint={`${stats.autoUpdate} mit Auto-Update`} />
+        <Stat
+          label="Updates offen"
+          value={stats.updatesAvailable}
+          tone={stats.updatesAvailable > 0 ? "warning" : undefined}
+        />
         <Stat label="Deploys heute" value={stats.deploysToday} />
         <Stat
           label="Fehler (24 Std.)"
           value={stats.errors24h}
           tone={stats.errors24h > 0 ? "danger" : undefined}
         />
-        <Stat label="Probleme" value={failing.length} tone={failing.length > 0 ? "warning" : undefined} />
         <Stat label="Letzter Check" value={formatRelative(stats.lastCheck)} />
       </div>
 
