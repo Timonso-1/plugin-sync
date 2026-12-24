@@ -28,7 +28,6 @@ export {
   RotateCw,
   Server,
   Settings,
-  ShieldCheck,
   Trash2,
   TriangleAlert,
   Undo2,
