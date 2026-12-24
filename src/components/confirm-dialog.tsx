@@ -9,6 +9,8 @@ export interface Confirm {
   /** Beschriftung des Buttons, der es ausführt. */
   label: string;
   danger?: boolean;
+  /** Breiterer Dialog für längere Texte. */
+  size?: "lg";
   /** Muss abgetippt werden. Für Schritte, die sich kaum rückgängig machen lassen. */
   typeToConfirm?: string;
 }
@@ -18,6 +20,7 @@ export function ConfirmDialog({
   text,
   label,
   danger,
+  size,
   typeToConfirm,
   onConfirm,
   onClose,
@@ -26,7 +29,7 @@ export function ConfirmDialog({
   const blocked = typeToConfirm !== undefined && typed.trim() !== typeToConfirm;
 
   return (
-    <Dialog title={title} onClose={onClose}>
+    <Dialog title={title} size={size} onClose={onClose}>
       <div className="dialog-body">
         <div className="dialog-text">{text}</div>
         {typeToConfirm !== undefined && (

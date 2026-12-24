@@ -6,6 +6,8 @@ import * as store from "@/lib/db";
 import { removeFromServers, rollback, type ServerResult } from "@/lib/deploy";
 import { adopt, findSuggestions } from "@/lib/detect";
 import { readInstalled } from "@/lib/inventory";
+import { isJarSummaries, previewUpload, type JarSummary, type ServerPreview } from "@/lib/precheck";
+import { loadOverview } from "@/lib/server-overview";
 import { listPelicanServers, power } from "@/lib/pelican";
 import { authorize, authorizeOn, DENIED, requireUser } from "@/lib/session";
 import type { Ability } from "@/lib/permissions";
@@ -29,6 +31,27 @@ function ids(form: FormData, key: string): number[] {
 
 function refreshAll() {
   revalidatePath("/", "layout");
+}
+
+// --- Hochladen ---
+
+/** Vorschau für einen Upload. Ändert nichts und bekommt nur die Beschreibungen der JARs, nicht die Dateien. */
+export async function previewDeploy(serverIds: number[], jars: JarSummary[]): Promise<{ error: string } | ServerPreview[]> {
+  const user = await requireUser();
+  if (!Array.isArray(serverIds) || !isJarSummaries(jars)) return { error: "Die JARs lassen sich nicht prüfen." };
+  const servers = (await store.listServers()).filter((server) => serverIds.includes(server.id));
+  if (servers.some((server) => !user.ability.canOn("deploy", server.id))) return DENIED;
+  return Promise.all(
+    servers.map(async (server): Promise<ServerPreview> => {
+      try {
+        const [installed, { software }] = await Promise.all([readInstalled(server), loadOverview(server)]);
+        const label = software?.label ?? null;
+        return { serverId: server.id, software: label, items: previewUpload(jars, installed, label) };
+      } catch (error) {
+        return { serverId: server.id, software: null, items: [], error: `Plugin-Ordner nicht lesbar: ${errorMessage(error)}` };
+      }
+    }),
+  );
 }
 
 // --- Verlauf und Bestand ---

@@ -17,7 +17,7 @@ import {
 } from "./db";
 import { readInstalled, type InstalledJar } from "./inventory";
 import type { PluginMeta } from "./jar";
-import { enqueue } from "./jobs";
+import { enqueue, findQueuedJob } from "./jobs";
 import { serverLock, withLock } from "./lock";
 import { deleteFiles, power, serverStatus, uploadFile } from "./pelican";
 import { backupPath, deleteBackupFiles, fromBackup, listBackupFiles, swapFiles, type Swap } from "./swap";
@@ -45,8 +45,8 @@ export interface ServerResult {
   server: string;
   outcomes: PluginOutcome[];
   restarted: boolean;
-  /** Der Worker prüft jetzt, ob der Server sauber startet. */
-  checking?: boolean;
+  /** Aufgabe des Workers, die jetzt prüft, ob der Server sauber startet. */
+  checkJob?: number;
   error?: string;
   /** Hinweis ohne Fehler, z. B. dass der Server offline ist und deshalb nicht neu gestartet wurde. */
   notice?: string;
@@ -240,22 +240,23 @@ async function activate(server: ServerRow, done: Replaced[], options: DeployOpti
     return;
   }
   if (check) {
-    await enqueueStartCheck(server);
-    result.checking = true;
+    result.checkJob = (await enqueueStartCheck(server)) ?? undefined;
   }
 }
 
-export async function enqueueStartCheck(server: Pick<ServerRow, "id" | "name">): Promise<void> {
-  await enqueue({
+export async function enqueueStartCheck(server: Pick<ServerRow, "id" | "name">): Promise<number | null> {
+  const dedupeKey = `start-check:${server.id}`;
+  const created = await enqueue({
     type: "start-check",
     title: `Startprüfung ${server.name}`,
     payload: { serverId: server.id },
     lockKey: `start-check:${server.id}`,
-    dedupeKey: `start-check:${server.id}`,
+    dedupeKey,
     maxAttempts: 3,
     // Start abwarten, bei einem Rollback ein zweites Mal
     timeoutMs: 2 * startTimeoutMs() + 5 * 60_000,
   });
+  return created ?? findQueuedJob(dedupeKey);
 }
 
 /** Tauscht die JARs eines Plugins und verwaltet deren Backups. Gibt die IDs der neuen Backups zurück. */

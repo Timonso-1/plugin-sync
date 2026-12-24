@@ -329,7 +329,7 @@ describe.skipIf(!databaseUrl)("Deploy, Rollback und Updates", () => {
 
     it("bestätigt einen sauberen Start", async () => {
       const [result] = await deployToServers([await server()], [await pack("Demo", "2.0")], manual);
-      expect(result.checking).toBe(true);
+      expect(result.checkJob).toBe((await listJobs())[0].id);
       expect((await listJobs()).map((job) => job.type)).toEqual(["start-check"]);
       await check();
       expect(files()).toEqual(["Demo-2.0.jar"]);

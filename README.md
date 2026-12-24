@@ -7,6 +7,8 @@ Dateinamens.
 ## Funktionen
 
 - **Deploy**: JARs hochladen, Server auswählen, alte Version sichern und ersetzen, optional Neustart
+- **Vorschau**: zeigt vor dem Installieren pro Server, was ersetzt wird, und warnt bei fehlenden Abhängigkeiten, falscher
+  Plattform oder zu alter Minecraft-Version
 - **Startprüfung**: lädt ein Plugin nach dem Neustart nicht oder stürzt der Server ab, kommt die alte Version zurück
 - **Auto-Update**: GitHub Releases (auch private Repos mit Token), Modrinth und Hangar, Intervall per `UPDATE_INTERVAL_MINUTES`,
   auf Wunsch sofort per GitHub-Webhook. Der Versionsstand wird pro Server geführt.

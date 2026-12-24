@@ -1012,3 +1012,23 @@ a.list-title { text-decoration: none; }
 @media (max-width: 1000px) {
   .settings-group { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---------- Vorschau vor dem Installieren ---------- */
+
+.preview-row { display: grid; grid-template-columns: minmax(0, 1fr) auto 124px; align-items: center; gap: 4px 12px; padding: 6px 0; font-size: 13.5px; }
+.preview-row > .badge { justify-self: end; }
+.preview-warning { grid-column: 1 / -1; display: flex; gap: 7px; }
+.preview-warning svg, .check-line svg { flex: none; margin-top: 2px; }
+.version-change { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.check-line { display: flex; gap: 8px; margin: 2px 0 6px; font-size: 13.5px; }
+.check-line .spin { margin-top: 3px; }
+.update-changelog { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; }
+.update-changelog strong { color: var(--text); font-weight: 500; }
+.update-changelog .changelog { max-height: 260px; overflow-y: auto; }
+.dialog-text .item-list { color: var(--text); }
+
+/* Nebeneinander stehen die Server rechts, am Handy folgen die Schritte der Reihe nach */
+@media (min-width: 1101px) {
+  .upload { grid-template-rows: auto 1fr; }
+  .upload-servers { grid-column: 2; grid-row: 1 / span 2; }
+}

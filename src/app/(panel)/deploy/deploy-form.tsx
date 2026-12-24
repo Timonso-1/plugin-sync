@@ -1,14 +1,17 @@
 "use client";
 
-import { Check, FileArchive, LoaderCircle, Power, RotateCw, Upload, X } from "@/components/icons";
+import { Check, FileArchive, LoaderCircle, Power, Upload, X } from "@/components/icons";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type DragEvent, type FormEvent } from "react";
 import type { DeployState } from "@/app/actions";
 import { useToast } from "@/components/toast";
-import { Alert, Badge, Card, StatusBadge } from "@/components/ui";
+import { Alert, Badge, Card } from "@/components/ui";
 import { MAX_UPLOAD_BYTES } from "@/lib/limits";
 import { formatBytes } from "@/lib/util";
+import { PreviewCard } from "./preview-card";
+import { ServerResultBlock } from "./server-result";
 import { upload } from "./upload";
+import { usePreview } from "./use-preview";
 
 export default function DeployForm({ servers, only }: { servers: { id: number; name: string }[]; only?: number }) {
   const router = useRouter();
@@ -19,7 +22,8 @@ export default function DeployForm({ servers, only }: { servers: { id: number; n
   const pending = progress !== null;
   const [files, setFiles] = useState<File[]>([]);
   const [selected, setSelected] = useState<Set<number>>(
-    new Set(only ? [only] : servers.map((server) => server.id)),
+    // Mehrere Server wählt man bewusst, sonst startet ein Klick zu viel gleich alle neu
+    new Set(only ? [only] : servers.length === 1 ? [servers[0].id] : []),
   );
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -52,7 +56,9 @@ export default function DeployForm({ servers, only }: { servers: { id: number; n
 
   const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
   const tooLarge = totalBytes > MAX_UPLOAD_BYTES;
-  const canSubmit = files.length > 0 && selected.size > 0 && !pending && !tooLarge;
+  const { invalid, previews, checking, error: previewError, recheck } = usePreview(files, selected);
+  const warnings = previews.some((preview) => preview.items.some((item) => item.warnings.length > 0));
+  const canSubmit = files.length > 0 && selected.size > 0 && !pending && !tooLarge && !checking && invalid.length === 0;
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -65,6 +71,7 @@ export default function DeployForm({ servers, only }: { servers: { id: number; n
     const result = await upload(form, setProgress);
     setProgress(null);
     setState(result);
+    recheck();
     if (!result.results) return;
     const failed = result.results.some((entry) => entry.error || entry.outcomes.some(({ status }) => status === "error"));
     if (failed) toast("danger", "Nicht alles hat geklappt, Details stehen im Ergebnis.");
@@ -76,8 +83,7 @@ export default function DeployForm({ servers, only }: { servers: { id: number; n
   };
 
   return (
-    <form onSubmit={submit} className="grid-main">
-      <div className="stack">
+    <form onSubmit={submit} className="grid-main upload">
         <Card icon={<span className="step">1</span>} title="Welche Plugins?" subtitle="Eine oder mehrere JAR-Dateien">
           <div
             className={`dropzone${dragging ? " is-dragging" : ""}`}
@@ -116,6 +122,7 @@ export default function DeployForm({ servers, only }: { servers: { id: number; n
                 <li key={file.name}>
                   <FileArchive size={16} className="muted" />
                   <span className="file-name">{file.name}</span>
+                  {invalid.includes(file) && <Badge tone="danger">Kein Plugin</Badge>}
                   <span className="muted">{formatBytes(file.size)}</span>
                   <button
                     type="button"
@@ -131,45 +138,7 @@ export default function DeployForm({ servers, only }: { servers: { id: number; n
           )}
         </Card>
 
-        {state?.error && <Alert tone="danger">{state.error}</Alert>}
-
-        {state?.results && (
-          <Card title="Ergebnis" subtitle="Was auf welchem Server passiert ist" flush>
-            <ul className="list">
-              {state.results.map((result) => (
-                <li key={result.serverId} className="result-block">
-                  <div className="result-head">
-                    <strong>{result.server}</strong>
-                    {result.restarted ? (
-                      <Badge tone="info">
-                        <RotateCw size={11} /> Neustart ausgelöst
-                      </Badge>
-                    ) : (
-                      <Badge>Kein Neustart</Badge>
-                    )}
-                  </div>
-                  {result.error && <p className="text-danger small">{result.error}</p>}
-                  {result.checking && (
-                    <p className="muted small">
-                      Startprüfung läuft. Lädt ein Plugin nicht, kommt die alte Version automatisch zurück.
-                    </p>
-                  )}
-                  {result.notice && <p className="muted small">{result.notice}</p>}
-                  {result.outcomes.map((outcome) => (
-                    <div key={outcome.plugin} className="result-row">
-                      <span>{outcome.plugin}</span>
-                      <span className="result-msg muted">{outcome.message}</span>
-                      <StatusBadge status={outcome.status} />
-                    </div>
-                  ))}
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
-      </div>
-
-      <div className="stack">
+      <div className="upload-servers">
         <Card
           icon={<span className="step">2</span>}
           title="Auf welche Server?"
@@ -221,7 +190,7 @@ export default function DeployForm({ servers, only }: { servers: { id: number; n
               ? progress < 1
                 ? `Lade hoch, ${Math.floor(progress * 100)} %`
                 : "Verteile auf die Server..."
-              : submitLabel(files.length, selected.size)}
+              : submitLabel({ files: files.length, servers: selected.size, invalid: invalid.length, checking, warnings })}
           </button>
           {pending && <progress className="progress" value={progress} aria-label="Upload" />}
           {tooLarge && (
@@ -231,13 +200,46 @@ export default function DeployForm({ servers, only }: { servers: { id: number; n
           )}
         </Card>
       </div>
+
+      <div className="stack">
+        {files.length > 0 && selected.size > 0 && invalid.length === 0 && !pending && (
+          <PreviewCard servers={servers} previews={previews} checking={checking} error={previewError} />
+        )}
+
+        {state?.error && <Alert tone="danger">{state.error}</Alert>}
+
+        {state?.results && (
+          <Card title="Ergebnis" subtitle="Was auf welchem Server passiert ist" flush>
+            <ul className="list">
+              {state.results.map((result) => (
+                <ServerResultBlock key={`${result.serverId}-${result.checkJob}`} result={result} />
+              ))}
+            </ul>
+          </Card>
+        )}
+      </div>
     </form>
   );
 }
 
 /** Sagt auf dem Button, was noch fehlt oder was gleich passiert. */
-function submitLabel(files: number, servers: number) {
+function submitLabel({
+  files,
+  servers,
+  invalid,
+  checking,
+  warnings,
+}: {
+  files: number;
+  servers: number;
+  invalid: number;
+  checking: boolean;
+  warnings: boolean;
+}) {
   if (files === 0) return "Erst eine JAR auswählen";
+  if (invalid > 0) return "Erst JARs ohne Plugin entfernen";
   if (servers === 0) return "Erst einen Server auswählen";
+  if (checking) return "Prüfe...";
+  if (warnings) return "Trotz Warnungen installieren";
   return `${files === 1 ? "1 Plugin" : `${files} Plugins`} auf ${servers === 1 ? "1 Server" : `${servers} Server`} installieren`;
 }

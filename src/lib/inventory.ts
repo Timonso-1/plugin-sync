@@ -33,7 +33,7 @@ export async function readInstalled(server: ServerRow): Promise<InstalledJar[]> 
   const installed = await mapLimit(files, PARALLEL_DOWNLOADS, async (file) => {
     const path = joinPath(server.plugin_dir, file.name);
     const pathHash = hashPath(path);
-    const fingerprint = `2:${file.size}:${file.modified_at}`;
+    const fingerprint = `3:${file.size}:${file.modified_at}`;
 
     const cached = cache.get(pathHash);
     cache.delete(pathHash);

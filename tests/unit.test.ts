@@ -149,7 +149,7 @@ describe("buildMatrix", () => {
 });
 
 it("readPluginMeta liest Name und Version und verkraftet defekte Dateien", async () => {
-  expect(await readPluginMeta(await makeJar("Demo", "1.10"))).toEqual({ name: "Demo", version: "1.10", kind: "bukkit" });
+  expect(await readPluginMeta(await makeJar("Demo", "1.10"))).toEqual({ name: "Demo", version: "1.10", kind: "bukkit", requires: { paper: [] } });
   expect(await readPluginMeta(Buffer.from("kein zip"))).toBeNull();
 });
 

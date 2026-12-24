@@ -17,6 +17,9 @@ import { sleep, startTimeoutMs, timing } from "./timing";
 import { enqueueUpdateCheck } from "./updater";
 import { errorMessage, parseDbDate } from "./util";
 
+/** Beginnt die Meldung im Log, an der die Oberfläche einen guten Start erkennt. */
+export const STARTED_CLEANLY = "Sauber gestartet";
+
 export interface CheckContext {
   log(message: string): Promise<void>;
   /** Wirft, wenn die Aufgabe ihr Zeitlimit überschritten hat. */
@@ -79,7 +82,7 @@ export async function runStartCheck(serverId: number, { log, checkpoint }: Check
     for (const pluginId of await markVerified(serverId, row.plugin_name)) verified.add(pluginId);
     await deleteStartCheck(serverId, row.plugin_name);
   }
-  if (good.length) await log(`Sauber gestartet: ${good.map((row) => row.plugin_name).join(", ")}`);
+  if (good.length) await log(`${STARTED_CLEANLY}: ${good.map((row) => row.plugin_name).join(", ")}`);
 
   for (const { row, error } of failed) await log(`${row.plugin_name} lädt nicht: ${error.line}`);
   if (failed.length) {

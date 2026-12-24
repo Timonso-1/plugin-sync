@@ -553,3 +553,19 @@ export async function dailyActivity(scope: Scope, days: number): Promise<DailyAc
     return { day, success: Number(row?.success ?? 0), error: Number(row?.error ?? 0) };
   });
 }
+
+export interface AutoRevert {
+  plugin: string;
+  /** "error", wenn auch das Zurücksetzen scheiterte. */
+  status: DeploymentRow["status"];
+  message: string | null;
+}
+
+/** Plugins, die auf einem Server seit einem Zeitpunkt automatisch zurückgesetzt oder wieder entfernt wurden. */
+export function listAutoReverts(serverId: number, since: string): Promise<AutoRevert[]> {
+  return query<AutoRevert>(
+    `SELECT plugin_name AS plugin, status, message FROM deployments WHERE server_id = ? AND \`trigger\` = 'auto'
+       AND action IN ('rollback', 'remove') AND created_at >= ? ORDER BY id`,
+    [serverId, since],
+  );
+}

@@ -17,6 +17,8 @@ const moduleActions = await import("@/app/module-actions");
 const accessActions = await import("@/app/access-actions");
 const { POST: upload } = await import("@/app/api/deploy/route");
 const { GET: live } = await import("@/app/api/servers/[id]/live/route");
+const { GET: startCheck } = await import("@/app/api/servers/[id]/start-check/route");
+const jobs = await import("@/lib/jobs");
 const access = await import("@/lib/access");
 const db = await import("@/lib/db");
 const { DENIED } = await import("@/lib/session");
@@ -114,9 +116,36 @@ describe.skipIf(!databaseUrl)("Zugriff", () => {
     expect((await db.dailyActivity([one], 7)).map((day) => day.error)).toEqual([0, 0, 0, 0, 0, 0, 1]);
   });
 
+  it("zeigt das Ergebnis einer Startprüfung nur mit Recht auf den Server", async () => {
+    const job = (await jobs.enqueue({ type: "start-check", title: "P", payload: { serverId: one } }))!;
+    const other = (await jobs.enqueue({ type: "update-check", title: "U", payload: { serverId: one } }))!;
+    const ask = async (server: number, id: number) => {
+      const response = await startCheck(new Request(`http://x/?job=${id}`), { params: Promise.resolve({ id: String(server) }) });
+      return response.ok ? await response.json() : response.status;
+    };
+    expect(await ask(one, job)).toBe(404);
+    await access.addGrant({ userId: "github:2" }, "view", null);
+    expect(await ask(two, job)).toBe(404);
+    expect(await ask(one, other)).toBe(404);
+    expect(await ask(one, job)).toEqual({ status: "queued", reverted: [], message: null });
+
+    await jobs.finishJob(job, null);
+    expect(await ask(one, job)).toMatchObject({ verdict: "unclear" });
+    await jobs.logJob(job, "info", "Sauber gestartet: P");
+    expect(await ask(one, job)).toMatchObject({ verdict: "clean", message: "Sauber gestartet: P" });
+    const entry = { plugin_name: "P", version: "1", file_name: null, removed: null, message: null, status: "success", server_id: one, server_name: "Eins" } as const;
+    await db.logDeployment({ ...entry, trigger: "manual", action: "rollback" });
+    expect(await ask(one, job)).toMatchObject({ verdict: "clean" });
+    await db.logDeployment({ ...entry, trigger: "auto", action: "rollback" });
+    expect(await ask(one, job)).toMatchObject({ verdict: "reverted", reverted: [{ plugin: "P", status: "success", message: null }] });
+    session.user = null;
+    expect(await ask(one, job)).toBe(401);
+  });
+
   describe("jede Server Action prüft das Recht", () => {
     /** Aufruf je Action. Eine neue ohne Eintrag lässt den Test scheitern. */
     const calls: Record<string, (ids: { backup: number; plugin: number; grant: number; role: number }) => Promise<unknown>> = {
+      previewDeploy: () => actions.previewDeploy([one, two], [{ meta: { name: "P", version: "1", kind: "bukkit", requires: { paper: [] } }, fileName: "p.jar", size: 1 }]),
       rollbackBackup: ({ backup }) => actions.rollbackBackup(backup, null),
       removeInstalled: () => actions.removeInstalled("P", null, form({ servers: [String(one), String(two)] })),
       adoptDetected: () => actions.adoptDetected(["x:paper"], null),

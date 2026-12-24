@@ -3,6 +3,7 @@ import { ActionButton } from "@/components/action-button";
 import { Power, RefreshCw, Trash2 } from "@/components/icons";
 import type { AssignmentRow, PluginRow, ServerRow } from "@/lib/db";
 import type { Ability } from "@/lib/permissions";
+import { UpdatePreview } from "./update-preview";
 import { AssignServersDialog, EditPluginDialog } from "./plugin-dialogs";
 
 export interface PluginItem {
@@ -17,7 +18,7 @@ export const canUpdate = ({ assignments, ability }: PluginItem) =>
   assignments.length > 0 && assignments.every((entry) => ability.canOn("deploy", entry.server_id));
 
 export function UpdateNow({ item, variant }: { item: PluginItem; variant: "secondary" | "menu" }) {
-  const { plugin, assignments } = item;
+  const { plugin } = item;
   if (!canUpdate(item)) return null;
   return (
     <ActionButton
@@ -26,8 +27,9 @@ export function UpdateNow({ item, variant }: { item: PluginItem; variant: "secon
       size={variant === "menu" ? "sm" : "md"}
       confirm={{
         title: `${plugin.name ?? plugin.ref} jetzt aktualisieren?`,
-        text: `Die neueste Version geht sofort an ${assignments.length === 1 ? "einen Server" : `alle ${assignments.length} Server`}, ohne Testserver zuerst und egal zu welcher Uhrzeit. Laufende Server starten neu, sofern das dort eingeschaltet ist.`,
+        text: <UpdatePreview {...item} />,
         label: "Aktualisieren",
+        size: "lg",
       }}
     >
       <RefreshCw size={14} /> Jetzt aktualisieren

@@ -28,7 +28,8 @@ export function AddPluginDialog({ servers }: { servers: ServerOption[] }) {
       {servers.length > 0 && (
         <div className="field">
           <span>Auf welche Server?</span>
-          <ServerChips servers={servers} checked={() => true} />
+          <ServerChips servers={servers} checked={() => servers.length === 1} />
+          <small>Ohne Auswahl prüft PluginSync nur auf neue Versionen.</small>
         </div>
       )}
       <Toggle name="auto_update" checked>

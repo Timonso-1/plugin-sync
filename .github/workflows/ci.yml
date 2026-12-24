@@ -45,8 +45,54 @@ jobs:
         env:
           TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306/pluginsync_test
 
+  # Baut das Image wie Coolify und prüft, ob Panel und Worker darin starten
+  image:
+    name: Docker-Image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: pluginsync
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t pluginsync .
+      - name: Container starten
+        run: |
+          docker run -d --name pluginsync --network host \
+            -e DATABASE_URL=mysql://root:root@127.0.0.1:3306/pluginsync \
+            -e AUTH_SECRET=nur-fuer-die-ci-nur-fuer-die-ci-nur \
+            -e ALLOWED_USERS=github:1 \
+            -e PELICAN_URL=http://127.0.0.1:9 -e PELICAN_API_KEY=ci \
+            -e UPDATE_INTERVAL_MINUTES=0 \
+            pluginsync
+      - name: Panel und Worker prüfen
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health && docker logs pluginsync 2>&1 | grep -q "\[worker\] aktiv"; then
+              curl -fsS -o /dev/null http://127.0.0.1:3000/login
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "Container ist nicht rechtzeitig gestartet"
+          exit 1
+      - if: always()
+        run: docker logs pluginsync
+
   automerge:
-    needs: [ci, integration]
+    needs: [ci, integration, image]
     if: github.event_name == 'pull_request' && github.actor == 'dependabot[bot]'
     uses: Timonso-1/workflows/.github/workflows/dependabot-automerge.yml@main
     permissions:

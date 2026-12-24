@@ -58,6 +58,11 @@ export async function enqueue(job: NewJob): Promise<number | null> {
   return result.affectedRows ? result.insertId : null;
 }
 
+/** Wartende Aufgabe zu einem dedupeKey, falls es eine gibt. */
+export async function findQueuedJob(dedupeKey: string): Promise<number | null> {
+  return (await query<{ id: number }>("SELECT id FROM jobs WHERE dedupe_key = ?", [dedupeKey]))[0]?.id ?? null;
+}
+
 /** Holt die nächste fällige Aufgabe. Darf nur vom einen aktiven Worker aufgerufen werden. */
 export async function claimJob(types: string[]): Promise<JobRow | null> {
   if (!types.length) return null;
