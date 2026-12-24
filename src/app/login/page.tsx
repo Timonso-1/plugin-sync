@@ -1,4 +1,4 @@
-import { History, PackageCheck, RefreshCw, ShieldCheck, Upload } from "@/components/icons";
+import { PackageCheck, RefreshCw, Undo2, Upload } from "@/components/icons";
 import { redirect } from "next/navigation";
 import { auth, signIn } from "@/auth";
 import { DiscordIcon, GithubIcon } from "@/components/brand-icons";
@@ -11,9 +11,9 @@ const ERRORS: Record<string, string> = {
 };
 
 const FEATURES = [
-  { icon: Upload, title: "Ein Upload, alle Server", text: "JARs einmal hochladen und auf beliebig viele Server verteilen." },
-  { icon: RefreshCw, title: "Auto-Update", text: "Neue Releases von GitHub und Modrinth werden automatisch ausgerollt." },
-  { icon: History, title: "Lückenloser Verlauf", text: "Jede ersetzte Version und jeder Neustart nachvollziehbar." },
+  { icon: Upload, title: "Deploy", text: "Eine JAR hochladen und auf mehrere Server verteilen." },
+  { icon: RefreshCw, title: "Updates", text: "Neue Versionen von GitHub, Modrinth und Hangar, zuerst auf dem Testserver." },
+  { icon: Undo2, title: "Rollback", text: "Startet ein Server nicht sauber, kommt die alte Version zurück." },
 ];
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
@@ -22,9 +22,6 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 
   return (
     <div className="login">
-      <div className="login-glow" aria-hidden="true" />
-      <div className="login-grid" aria-hidden="true" />
-
       <section className="login-intro">
         <div className="brand brand-lg">
           <span className="brand-mark">
@@ -38,21 +35,19 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <h1>
           Plugins verteilen,
           <br />
-          <span className="login-accent">ohne Dateimanager.</span>
+          ohne Dateimanager.
         </h1>
-        <ul className="login-features">
+        <dl className="login-features">
           {FEATURES.map(({ icon: Icon, title, text }) => (
-            <li key={title}>
-              <span className="feature-icon">
+            <div key={title}>
+              <dt>
                 <Icon size={16} />
-              </span>
-              <div>
-                <strong>{title}</strong>
-                <p>{text}</p>
-              </div>
-            </li>
+                {title}
+              </dt>
+              <dd>{text}</dd>
+            </div>
           ))}
-        </ul>
+        </dl>
       </section>
 
       <section className="login-card">
@@ -87,7 +82,6 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </form>
 
         <p className="login-note">
-          <ShieldCheck size={14} />
           Zugriff nur für Accounts aus der Freigabeliste
         </p>
       </section>
