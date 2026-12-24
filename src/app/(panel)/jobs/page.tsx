@@ -4,6 +4,7 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { DataTable } from "@/components/data-table";
 import { JobBadge } from "@/components/job-badge";
 import { NoAccess } from "@/components/no-access";
+import { SectionTabs } from "@/components/section-tabs";
 import { StatCards } from "@/components/stat-cards";
 import { Alert, Card, Empty, PageHeader } from "@/components/ui";
 import { hasActiveJobs, listJobs, overdueJobs, type JobStatus } from "@/lib/jobs";
@@ -11,7 +12,7 @@ import { requireUser } from "@/lib/session";
 import { formatDateTime, parseDbDate } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Aufgaben" };
+export const metadata = { title: "Hintergrund" };
 
 export default async function JobsPage() {
   const { ability } = await requireUser();
@@ -22,10 +23,11 @@ export default async function JobsPage() {
   return (
     <div className="page">
       <AutoRefresh active={active} />
-      <PageHeader title="Aufgaben" subtitle="Was der Worker im Hintergrund erledigt" />
+      <PageHeader title="Verlauf" subtitle="Was PluginSync von selbst erledigt, zum Beispiel Update-Checks und Startprüfungen" />
+      <SectionTabs />
       {overdue > 0 && (
         <Alert tone="danger">
-          {overdue} Aufgaben warten seit über zwei Minuten. Wahrscheinlich läuft der Worker nicht, sieh ins Server-Log.
+          {overdue} Aufgaben warten seit über zwei Minuten. Wahrscheinlich läuft der Worker nicht, also der Teil von PluginSync, der im Hintergrund arbeitet. Der Grund steht im Log des Containers.
         </Alert>
       )}
       <StatCards
@@ -41,13 +43,12 @@ export default async function JobsPage() {
           },
         ]}
       />
-      <Card title="Letzte 100 Aufgaben" flush>
+      <Card title="Letzte 100 Aufgaben" subtitle="Ein Klick zeigt das Log" flush>
         <DataTable
           searchLabel="Aufgabe suchen"
           columns={[
             { key: "title", label: "Aufgabe", sortable: true },
             { key: "status", label: "Status", sortable: true },
-            { key: "attempts", label: "Versuche", wide: true },
             { key: "time", label: "Zeit", align: "end", sortable: true, wide: true },
           ]}
           rows={jobs.map((job) => {
@@ -62,10 +63,10 @@ export default async function JobsPage() {
                   <div className="cell-main">
                     <Link href={`/jobs/${job.id}`}>{job.title}</Link>
                     {job.error && <span className="text-danger">{job.error}</span>}
+                    {job.attempts > 1 && <span>{`Versuch ${job.attempts} von ${job.max_attempts}`}</span>}
                   </div>
                 ),
                 status: <JobBadge status={job.status} />,
-                attempts: `${job.attempts} von ${job.max_attempts}`,
                 time: <span className="muted">{formatDateTime(time)}</span>,
               },
             };

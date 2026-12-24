@@ -5,8 +5,9 @@ import { ActionButton } from "@/components/action-button";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { DataTable } from "@/components/data-table";
 import { RowMenu } from "@/components/row-menu";
+import { SectionTabs } from "@/components/section-tabs";
 import { StatCards } from "@/components/stat-cards";
-import { Badge, Card, Empty, PageHeader } from "@/components/ui";
+import { Card, Empty, PageHeader } from "@/components/ui";
 import { listAssignments, listPlugins, listServers } from "@/lib/db";
 import { hasActiveJobs } from "@/lib/jobs";
 import { visiblePlugins } from "@/lib/scope";
@@ -39,7 +40,7 @@ export default async function PluginsPage() {
       <AutoRefresh active={active} />
       <PageHeader
         title="Plugins"
-        subtitle="Quellen, die PluginSync auf neue Versionen prüft"
+        subtitle="Für diese Plugins sucht PluginSync selbst nach neuen Versionen und verteilt sie"
         aside={
           manage && (
             <>
@@ -54,11 +55,13 @@ export default async function PluginsPage() {
         }
       />
 
+      <SectionTabs />
+
       <StatCards
         cards={[
-          { label: "Überwacht", value: plugins.length, icon: <Puzzle size={18} />, tone: "accent" },
+          { label: "Plugins", value: plugins.length, icon: <Puzzle size={18} />, tone: "accent" },
           {
-            label: "Mit Auto-Update",
+            label: "Aktualisieren sich selbst",
             value: plugins.filter((plugin) => plugin.auto_update).length,
             icon: <CircleCheck size={18} />,
             tone: "success",
@@ -78,7 +81,7 @@ export default async function PluginsPage() {
         ]}
       />
 
-      <Card title="Alle Plugins" subtitle="Klick auf ein Plugin zeigt Versionen und Änderungen" flush>
+      <Card flush>
         <DataTable
           searchLabel="Plugin suchen"
           columns={[
@@ -86,8 +89,8 @@ export default async function PluginsPage() {
             { key: "version", label: "Neueste Version", wide: true },
             { key: "servers", label: "Server", wide: true, sortable: true },
             { key: "status", label: "Status" },
-            { key: "auto", label: "Auto-Update", wide: true, sortable: true },
-            { key: "checked", label: "Geprüft", wide: true, sortable: true },
+            { key: "auto", label: "Installiert Updates", wide: true, sortable: true },
+            { key: "checked", label: "Zuletzt geprüft", wide: true, sortable: true },
             { key: "menu", label: "", align: "end" },
           ]}
           rows={plugins.map((plugin) => {
@@ -117,7 +120,7 @@ export default async function PluginsPage() {
                 version: <span className="mono">{plugin.latest_version ?? plugin.current_version ?? "unbekannt"}</span>,
                 servers: visible.length === 0 ? <span className="faint">keine</span> : visible.length,
                 status: <PluginStatus plugin={plugin} assignments={visible} />,
-                auto: <Badge tone={plugin.auto_update ? "success" : "neutral"}>{plugin.auto_update ? "An" : "Aus"}</Badge>,
+                auto: <span className={plugin.auto_update ? undefined : "muted"}>{plugin.auto_update ? "Automatisch" : "Von Hand"}</span>,
                 checked: <span className="muted">{formatRelative(plugin.last_checked)}</span>,
                 menu: menu && <RowMenu label={`Aktionen für ${name}`}>{menu}</RowMenu>,
               },
@@ -125,7 +128,7 @@ export default async function PluginsPage() {
           })}
           empty={
             <Empty icon={<Puzzle size={20} />} title="Noch keine Plugins">
-              {manage ? "Füge oben rechts dein erstes Plugin hinzu." : "Auf deinen Servern wird noch nichts überwacht."}
+              {manage ? "Füge oben rechts ein Plugin von Modrinth, Hangar oder GitHub hinzu. Eigene JARs kommen über Hochladen auf die Server." : "Für deine Server ist noch keins eingerichtet."}
             </Empty>
           }
         />

@@ -12,14 +12,14 @@ export const SERVER_ACTIONS = {
   remove: "Plugins entfernen",
   restart: "Neu starten",
   edit: "Einstellungen ändern",
-  software: "Server-Software verwalten",
+  software: "Paper und Velocity verwalten",
 } as const;
 
 export const GLOBAL_ACTIONS = {
   managePlugins: "Plugin-Quellen verwalten",
   manageServers: "Server anlegen und entfernen",
   managePrServers: "PR-Testserver verwalten",
-  viewSystem: "Aufgaben und Protokoll ansehen",
+  viewSystem: "Hintergrund und Änderungen im Verlauf ansehen",
   manageSettings: "Einstellungen und Module ändern",
   manageAccess: "Zugriff verwalten",
 } as const;

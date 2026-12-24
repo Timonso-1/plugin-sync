@@ -32,7 +32,7 @@ export const AUDIT_ACTIONS = {
   "plugin.remove": { label: "Plugin entfernt", tone: "danger" },
   "settings.updater": { label: "Server-Updater geändert", tone: "warning" },
   "settings.pr": { label: "PR-Testserver geändert", tone: "warning" },
-  "software.edit": { label: "Server-Software eingerichtet", tone: "neutral" },
+  "software.edit": { label: "Paper oder Velocity eingerichtet", tone: "neutral" },
   "software.update": { label: "Server-Update angestoßen", tone: "warning" },
   "access.role.add": { label: "Rolle angelegt", tone: "warning" },
   "access.role.remove": { label: "Rolle gelöscht", tone: "danger" },

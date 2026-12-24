@@ -48,7 +48,7 @@ export function ServerCard({
       </Suspense>
 
       <footer>
-        <span className="muted">{plugins === 1 ? "1 Plugin überwacht" : `${plugins} Plugins überwacht`}</span>
+        <span className="muted">{plugins === 1 ? "1 Plugin wird geprüft" : `${plugins} Plugins werden geprüft`}</span>
         <span className="badges">
           {Boolean(server.canary) && <Badge>Testserver</Badge>}
           {updates > 0 ? (

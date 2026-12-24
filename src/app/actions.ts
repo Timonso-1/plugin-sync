@@ -67,7 +67,7 @@ export async function removeInstalled(pluginName: string, _previous: FormState, 
     ...(result.error ? [`${result.server}: ${result.error}`] : []),
   ]);
   if (errors.length) return { error: errors.join("; ") };
-  return { ok: "Entfernt. Unter Verlauf lässt es sich zurückholen." };
+  return { ok: "Entfernt. Unter Verlauf, Alte Versionen lässt es sich zurückholen." };
 }
 
 /** Übernimmt auf Modrinth erkannte Plugins. Ermittelt sie neu, statt Angaben aus dem Browser zu vertrauen. */
@@ -147,8 +147,8 @@ export async function editServer(id: number, _previous: FormState, form: FormDat
   const start = parseTime(text(form, "window_start"));
   const end = parseTime(text(form, "window_end"));
   if (start === undefined || end === undefined) return { error: "Uhrzeiten als HH:MM angeben." };
-  if ((start === null) !== (end === null)) return { error: "Für ein Wartungsfenster Beginn und Ende angeben." };
-  if (start !== null && start === end) return { error: "Beginn und Ende des Wartungsfensters sind gleich." };
+  if ((start === null) !== (end === null)) return { error: "Für die erlaubte Uhrzeit Beginn und Ende angeben." };
+  if (start !== null && start === end) return { error: "Beginn und Ende der erlaubten Uhrzeit sind gleich." };
   const ping = text(form, "ping_address");
   if (ping && !parseAddress(ping)) return { error: "Adresse für die Spielerabfrage als host:port angeben." };
   await audit(user, "server.edit", name);
@@ -275,7 +275,7 @@ export async function updatePluginNow(id: number, _previous: FormState): Promise
   await audit(user, "plugin.update", pluginLabel(plugin));
   const created = await enqueueUpdateCheck({ pluginIds: [id], force: true }, `${pluginLabel(plugin)} aktualisieren`);
   refreshAll();
-  return { ok: created ? "Läuft, Details unter Aufgaben." : "Ist schon eingeplant." };
+  return { ok: created ? "Läuft, Details unter Verlauf, Hintergrund." : "Ist schon eingeplant." };
 }
 
 export async function savePluginServers(id: number, _previous: FormState, form: FormData): Promise<FormState> {
@@ -325,5 +325,5 @@ export async function checkUpdates(_previous: FormState): Promise<FormState> {
   await audit(user, "plugin.update", "Alle Plugins");
   const created = await enqueueUpdateCheck();
   refreshAll();
-  return { ok: created ? "Check läuft, Details unter Aufgaben." : "Ein Check ist schon eingeplant." };
+  return { ok: created ? "Check läuft, Details unter Verlauf, Hintergrund." : "Ein Check ist schon eingeplant." };
 }

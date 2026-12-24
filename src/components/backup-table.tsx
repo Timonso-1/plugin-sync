@@ -1,7 +1,7 @@
 import { rollbackBackup } from "@/app/actions";
 import type { BackupRow, ServerRow } from "@/lib/db";
 import type { Ability } from "@/lib/permissions";
-import { formatDateTime } from "@/lib/util";
+import { formatDateTime, parseDbDate } from "@/lib/util";
 import { ActionButton } from "./action-button";
 import { DataTable } from "./data-table";
 import { Undo2 } from "./icons";
@@ -21,10 +21,12 @@ export function BackupTable({
   const names = new Map(servers.map((server) => [server.id, server.name]));
   return (
     <DataTable
-      searchLabel={backups.length > 5 ? "Backup suchen" : undefined}
+      searchLabel={backups.length > 5 ? "Plugin oder Server suchen" : undefined}
       columns={[
         { key: "plugin", label: "Plugin", sortable: true },
-        { key: "action", label: "", align: "end" },
+        ...(showServer ? [{ key: "server", label: "Server", sortable: true }] : []),
+        { key: "time", label: "Gesichert am", sortable: true, wide: true },
+        { key: "action", label: "", align: "end" as const },
       ]}
       rows={backups.map((backup) => {
         const server = names.get(backup.server_id) ?? "Unbekannter Server";
@@ -32,37 +34,36 @@ export function BackupTable({
         return {
           id: backup.id,
           text: `${backup.plugin_name} ${version} ${server}`,
-          sort: { plugin: backup.plugin_name },
+          sort: { plugin: backup.plugin_name, server, time: parseDbDate(backup.created_at).getTime() },
           cells: {
             plugin: (
               <div className="cell-main">
                 <strong>{backup.plugin_name}</strong>
-                <span>
-                  <span className="mono">{version}</span>
-                  {showServer && ` · ${server}`} · {formatDateTime(backup.created_at)}
-                </span>
+                <span className="mono">{version}</span>
               </div>
             ),
+            server,
+            time: <span className="muted">{formatDateTime(backup.created_at)}</span>,
             action: ability.canOn("rollback", backup.server_id) && (
               <ActionButton
                 action={rollbackBackup.bind(null, backup.id)}
                 variant="secondary"
                 pendingLabel="Setze zurück..."
                 confirm={{
-                  title: `${backup.plugin_name} zurücksetzen?`,
+                  title: `${backup.plugin_name} ${version} zurückholen?`,
                   text: `Auf ${server} kommt Version ${version} zurück. Die jetzige Version wird dabei gesichert. Der Server startet neu, sofern das dort eingeschaltet ist.`,
-                  label: "Zurücksetzen",
+                  label: "Zurückholen",
                 }}
               >
-                <Undo2 size={13} /> Zurücksetzen
+                <Undo2 size={13} /> Zurückholen
               </ActionButton>
             ),
           },
         };
       })}
       empty={
-        <Empty icon={<Undo2 size={20} />} title="Noch keine Backups">
-          Beim nächsten Austausch wird die alte Version gesichert.
+        <Empty icon={<Undo2 size={20} />} title="Noch keine alten Versionen">
+          Sobald ein Plugin ersetzt wird, liegt die vorherige Version hier.
         </Empty>
       }
     />

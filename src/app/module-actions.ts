@@ -80,7 +80,7 @@ export async function checkSoftwareNow(_previous: FormState): Promise<FormState>
   await audit(user, "software.update", "Prüfung aller Server");
   const created = await enqueueSoftwareCheck();
   refreshAll();
-  return { ok: created ? "Läuft, Details unter Aufgaben." : "Ist schon eingeplant." };
+  return { ok: created ? "Läuft, Details unter Verlauf, Hintergrund." : "Ist schon eingeplant." };
 }
 
 export async function updateSoftwareNow(serverId: number, _previous: FormState, form: FormData): Promise<FormState> {
@@ -94,7 +94,7 @@ export async function updateSoftwareNow(serverId: number, _previous: FormState, 
   await audit(user, "software.update", `${server.name} auf ${version}`);
   const created = await enqueueSoftwareUpdate(server, { version, manual: true });
   refreshAll();
-  return { ok: created ? "Eingeplant, Details unter Aufgaben." : "Ist schon eingeplant." };
+  return { ok: created ? "Eingeplant, Details unter Verlauf, Hintergrund." : "Ist schon eingeplant." };
 }
 
 // --- PR-Testserver ---

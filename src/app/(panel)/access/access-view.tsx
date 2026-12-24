@@ -4,8 +4,7 @@ import { useState } from "react";
 import { removePerson, removeRole } from "@/app/access-actions";
 import { ActionButton } from "@/components/action-button";
 import { DataTable } from "@/components/data-table";
-import { ShieldCheck, Trash2, User, Users } from "@/components/icons";
-import { StatContent } from "@/components/stat-cards";
+import { ShieldCheck, Trash2, Users } from "@/components/icons";
 import { Badge, Card, Empty } from "@/components/ui";
 import { AddRoleDialog, InviteDialog } from "./access-dialogs";
 import { ManagePersonDialog, ManageRoleDialog } from "./manage-dialogs";
@@ -22,12 +21,12 @@ export default function AccessView({ roles, people, servers }: AccessData) {
 
   return (
     <>
-      <div className="stat-cards" data-count={2} role="group" aria-label="Bereich">
-        <button type="button" className="stat-card" aria-pressed={section === "people"} onClick={() => setSection("people")}>
-          <StatContent label="Personen" value={people.length} icon={<User size={18} />} tone="info" />
+      <div className="tabs" role="group" aria-label="Bereich">
+        <button type="button" aria-pressed={section === "people"} onClick={() => setSection("people")}>
+          Personen ({people.length})
         </button>
-        <button type="button" className="stat-card" aria-pressed={section === "roles"} onClick={() => setSection("roles")}>
-          <StatContent label="Rollen" value={roles.length} icon={<ShieldCheck size={18} />} tone="accent" />
+        <button type="button" aria-pressed={section === "roles"} onClick={() => setSection("roles")}>
+          Rollen ({roles.length})
         </button>
       </div>
 
@@ -43,7 +42,7 @@ function PeopleCard({ people, roles, onManage }: AccessData & { onManage: (id: s
   return (
     <Card
       title="Personen"
-      subtitle="Accounts aus ALLOWED_USERS sind immer Administrator und lassen sich nur dort ändern"
+      subtitle="Ein Klick auf eine Person zeigt und ändert ihre Rechte. Wer in ALLOWED_USERS steht, darf immer alles."
       action={<InviteDialog roles={roles} />}
       flush
     >
@@ -53,7 +52,7 @@ function PeopleCard({ people, roles, onManage }: AccessData & { onManage: (id: s
         columns={[
           { key: "name", label: "Person", sortable: true },
           { key: "roles", label: "Rollen" },
-          { key: "grants", label: "Einzelrechte", sortable: true, wide: true },
+          { key: "grants", label: "Zusätzliche Rechte", sortable: true, wide: true },
           { key: "login", label: "Letzte Anmeldung", wide: true },
           { key: "actions", label: "", align: "end" },
         ]}
@@ -69,7 +68,7 @@ function PeopleCard({ people, roles, onManage }: AccessData & { onManage: (id: s
               </div>
             ),
             roles: person.isOwner ? (
-              <Badge tone="success">Administrator (ALLOWED_USERS)</Badge>
+              <Badge tone="success">Administrator</Badge>
             ) : rolesOf(person).length ? (
               <span className="badges">
                 {rolesOf(person).map((role) => (
@@ -90,7 +89,7 @@ function PeopleCard({ people, roles, onManage }: AccessData & { onManage: (id: s
                 title={`${person.name} Zugang entziehen`}
                 confirm={{
                   title: `${person.name} den Zugang entziehen?`,
-                  text: "Die Person wird sofort abgemeldet und verliert alle Rollen und Einzelrechte.",
+                  text: "Die Person wird sofort abgemeldet und verliert alle Rechte.",
                   label: "Zugang entziehen",
                   danger: true,
                 }}
@@ -108,7 +107,7 @@ function PeopleCard({ people, roles, onManage }: AccessData & { onManage: (id: s
 
 function RolesCard({ roles, onManage }: { roles: RoleItem[]; onManage: (id: string | number) => void }) {
   return (
-    <Card title="Rollen" subtitle="Eine Rolle bündelt Rechte für mehrere Personen" action={<AddRoleDialog />} flush>
+    <Card title="Rollen" subtitle="Eine Rolle bündelt Rechte, damit du sie nicht jeder Person einzeln gibst. Ein Klick öffnet sie." action={<AddRoleDialog />} flush>
       <DataTable
         onRowClick={onManage}
         columns={[

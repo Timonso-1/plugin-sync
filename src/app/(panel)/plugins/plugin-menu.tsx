@@ -26,7 +26,7 @@ export function UpdateNow({ item, variant }: { item: PluginItem; variant: "secon
       size={variant === "menu" ? "sm" : "md"}
       confirm={{
         title: `${plugin.name ?? plugin.ref} jetzt aktualisieren?`,
-        text: `Die neueste Version geht sofort an ${assignments.length === 1 ? "einen Server" : `alle ${assignments.length} Server`}, ohne Testserver zuerst und ohne Wartungsfenster. Laufende Server starten neu, sofern das dort eingeschaltet ist.`,
+        text: `Die neueste Version geht sofort an ${assignments.length === 1 ? "einen Server" : `alle ${assignments.length} Server`}, ohne Testserver zuerst und egal zu welcher Uhrzeit. Laufende Server starten neu, sofern das dort eingeschaltet ist.`,
         label: "Aktualisieren",
       }}
     >

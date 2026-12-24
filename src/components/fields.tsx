@@ -3,10 +3,26 @@
 import type { InputHTMLAttributes, ReactNode } from "react";
 
 /** Kleine Formularbausteine, die mehrere Seiten nutzen. */
-export function Toggle({ name, checked, children }: { name: string; checked: boolean | number; children: ReactNode }) {
+export function Toggle({
+  name,
+  checked,
+  onChange,
+  children,
+}: {
+  name: string;
+  checked: boolean | number;
+  onChange?: (checked: boolean) => void;
+  children: ReactNode;
+}) {
   return (
     <label className="switch-row">
-      <input type="checkbox" name={name} defaultChecked={Boolean(checked)} className="switch" />
+      <input
+        type="checkbox"
+        name={name}
+        defaultChecked={Boolean(checked)}
+        className="switch"
+        onChange={onChange && ((event) => onChange(event.target.checked))}
+      />
       <span>{children}</span>
     </label>
   );

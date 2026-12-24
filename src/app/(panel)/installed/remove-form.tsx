@@ -21,7 +21,7 @@ export default function RemoveForm({ plugin, servers }: { plugin: string; server
       <div className="field">
         <span>Von welchen Servern?</span>
         <ServerChips servers={servers} checked={() => servers.length === 1} />
-        <small>Die JAR bleibt als Backup erhalten und lässt sich unter Verlauf zurückholen.</small>
+        <small>Die JAR wird gesichert und lässt sich unter Verlauf, Alte Versionen zurückholen.</small>
       </div>
     </FormDialog>
   );

@@ -25,7 +25,7 @@ export const metadata = { title: "Server" };
 /** Für die Anzeige von Ladefehlern lohnt es sich nicht, riesige Logs zu laden. */
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
 
-const TABS = { overview: "Übersicht", plugins: "Plugins", history: "Verlauf", backups: "Backups", details: "Details" } as const;
+const TABS = { overview: "Übersicht", plugins: "Plugins", history: "Verlauf", backups: "Alte Versionen", details: "Details und Regeln" } as const;
 type Tab = keyof typeof TABS;
 const isTab = (value: unknown): value is Tab => typeof value === "string" && Object.hasOwn(TABS, value);
 
@@ -61,7 +61,7 @@ export default async function ServerPage({
           <>
             {ability.canOn("deploy", server.id) && (
               <Link href={`/deploy?server=${server.id}`} className="btn btn-primary">
-                <Upload size={15} /> Deployen
+                <Upload size={15} /> Plugin hochladen
               </Link>
             )}
             <RestartServer server={server} ability={ability} variant="secondary" />
@@ -112,13 +112,13 @@ export default async function ServerPage({
         </Card>
       )}
       {tab === "backups" && (
-        <Card title="Backups" subtitle="Ersetzte Versionen, die noch auf dem Server liegen" flush>
+        <Card title="Alte Versionen" subtitle="Macht ein Update Ärger, holst du hier die vorherige Version zurück" flush>
           <BackupTable backups={await listBackups(server.id)} servers={[server]} ability={ability} />
         </Card>
       )}
       {tab === "details" && (
         <Suspense fallback={<Loading title="Frage Pelican" />}>
-          <DetailsTab server={server} overview={overview} />
+          <DetailsTab server={server} overview={overview} ability={ability} />
         </Suspense>
       )}
     </div>

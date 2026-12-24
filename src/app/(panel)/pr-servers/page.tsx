@@ -30,11 +30,11 @@ export default async function PrServersPage() {
   return (
     <div className="page">
       <AutoRefresh active={active} />
-      <PageHeader title="PR-Testserver" subtitle={`Höchstens ${config.maxServers} gleichzeitig mit je ${config.memoryMb} MB RAM`} />
+      <PageHeader title="PR-Testserver" subtitle={`Jeder Pull Request bekommt einen eigenen Server zum Ausprobieren, höchstens ${config.maxServers} gleichzeitig`} />
       <div className="stack">
         {!config.enabled && (
           <Alert tone="info">
-            Das Modul ist abgeschaltet. Bestehende Testserver laufen noch ab und werden gelöscht.{" "}
+            PR-Testserver sind ausgeschaltet. Bestehende Testserver laufen noch ab und werden gelöscht.{" "}
             <Link href="/settings">Einstellungen</Link>
           </Alert>
         )}
@@ -66,7 +66,7 @@ export default async function PrServersPage() {
                   {row.status !== "deleted" && (
                     <div className="row-actions">
                       <ActionButton action={redeployPrServer.bind(null, row.id)} variant="secondary">
-                        <RefreshCw size={13} /> Neu deployen
+                        <RefreshCw size={13} /> Neu aufsetzen
                       </ActionButton>
                       <ActionButton
                         action={deletePrServer.bind(null, row.id)}

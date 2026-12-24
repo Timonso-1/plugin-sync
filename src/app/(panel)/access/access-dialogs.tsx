@@ -87,7 +87,7 @@ function InviteFields({ roles }: { roles: RoleItem[] }) {
             </option>
           ))}
         </select>
-        <small>Ohne Rolle und Einzelrechte sieht die Person nur einen Hinweis</small>
+        <small>Ohne Rolle und zusätzliche Rechte sieht die Person nur einen Hinweis</small>
       </label>
     </>
   );

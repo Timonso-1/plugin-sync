@@ -104,7 +104,7 @@ const REASONS: Partial<Record<ReturnType<typeof planSoftware>, string>> = {
   stage: "wartet auf den Testserver",
   skipped: "dieser Build wurde hier zurückgesetzt",
   blocked: "angehalten, der Testserver wurde zurückgesetzt",
-  window: "wartet auf das Wartungsfenster",
+  window: "wartet auf die erlaubte Uhrzeit",
 };
 
 export async function checkSoftware({ log }: Pick<JobContext, "log">): Promise<void> {

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { JobBadge } from "@/components/job-badge";
@@ -27,7 +26,6 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         subtitle={`Angelegt ${formatDateTime(job.created_at)}, Versuch ${job.attempts} von ${job.max_attempts}, Zeitlimit ${Math.round(job.timeout_ms / 60_000)} Min.`}
         aside={<JobBadge status={job.status} />}
       />
-      <div className="stack">
         <Card title="Log" flush>
           {logs.length === 0 ? (
             <Empty title={job.status === "queued" ? "Wartet auf den Worker" : "Keine Einträge"} />
@@ -42,10 +40,6 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
             </ol>
           )}
         </Card>
-        <Link href="/jobs" className="small muted">
-          Zurück zu allen Aufgaben
-        </Link>
-      </div>
     </div>
   );
 }

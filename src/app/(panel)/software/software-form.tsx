@@ -16,21 +16,21 @@ export default function SoftwareForm(props: {
     <FormDialog
       trigger={
         <>
-          <Pencil size={13} /> Einrichten
+          <Pencil size={13} /> {props.project ? "Bearbeiten" : "Einrichten"}
         </>
       }
-      title={`Server-Software von ${props.serverName}`}
+      title={`Paper oder Velocity auf ${props.serverName}`}
       action={configureSoftware.bind(null, props.serverId)}
     >
       <label className="field">
-        <span>Software</span>
+        <span>Was läuft auf dem Server?</span>
         <select name="project" defaultValue={props.project}>
-          <option value="">Nicht überwachen</option>
+          <option value="">Nicht aktuell halten</option>
           <option value="paper">Paper</option>
           <option value="velocity">Velocity</option>
         </select>
       </label>
-      <Field label="JAR im Hauptordner" name="jar_name" defaultValue={props.jarName} className="mono" />
+      <Field label="Name der Server-JAR" name="jar_name" defaultValue={props.jarName} className="mono" hint="Liegt im Hauptordner des Servers, meist server.jar" />
       <Toggle name="auto_update" checked={props.autoUpdate}>
         Neue Builds derselben Version automatisch installieren
       </Toggle>

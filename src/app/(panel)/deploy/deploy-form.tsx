@@ -69,7 +69,7 @@ export default function DeployForm({ servers, only }: { servers: { id: number; n
     const failed = result.results.some((entry) => entry.error || entry.outcomes.some(({ status }) => status === "error"));
     if (failed) toast("danger", "Nicht alles hat geklappt, Details stehen im Ergebnis.");
     else {
-      toast("success", "Deploy abgeschlossen.");
+      toast("success", "Alles installiert.");
       setFiles([]);
     }
     router.refresh();
@@ -78,7 +78,7 @@ export default function DeployForm({ servers, only }: { servers: { id: number; n
   return (
     <form onSubmit={submit} className="grid-main">
       <div className="stack">
-        <Card title="Plugin-JARs" subtitle="Mehrere Dateien gleichzeitig möglich">
+        <Card icon={<span className="step">1</span>} title="Welche Plugins?" subtitle="Eine oder mehrere JAR-Dateien">
           <div
             className={`dropzone${dragging ? " is-dragging" : ""}`}
             onDragOver={(event) => {
@@ -134,7 +134,7 @@ export default function DeployForm({ servers, only }: { servers: { id: number; n
         {state?.error && <Alert tone="danger">{state.error}</Alert>}
 
         {state?.results && (
-          <Card title="Ergebnis" subtitle="Pro Server und Plugin" flush>
+          <Card title="Ergebnis" subtitle="Was auf welchem Server passiert ist" flush>
             <ul className="list">
               {state.results.map((result) => (
                 <li key={result.serverId} className="result-block">
@@ -171,7 +171,9 @@ export default function DeployForm({ servers, only }: { servers: { id: number; n
 
       <div className="stack">
         <Card
-          title="Zielserver"
+          icon={<span className="step">2</span>}
+          title="Auf welche Server?"
+          subtitle={`${selected.size} von ${servers.length} ausgewählt`}
           action={
             <button
               type="button"
@@ -180,7 +182,7 @@ export default function DeployForm({ servers, only }: { servers: { id: number; n
                 setSelected(selected.size === servers.length ? new Set() : new Set(servers.map((server) => server.id)))
               }
             >
-              {selected.size === servers.length ? "Keine" : "Alle"}
+              {selected.size === servers.length ? "Keinen auswählen" : "Alle auswählen"}
             </button>
           }
         >
@@ -205,9 +207,13 @@ export default function DeployForm({ servers, only }: { servers: { id: number; n
           <label className="switch-row">
             <input type="checkbox" name="restart" defaultChecked className="switch" />
             <span>
-              <Power size={14} /> Server danach neu starten
+              <Power size={14} /> Server danach neu starten, damit die Plugins laden
             </span>
           </label>
+
+          <p className="muted small">
+            Liegt ein Plugin schon auf dem Server, wird es ersetzt. Die vorherige Version bleibt unter Verlauf, Alte Versionen erhalten.
+          </p>
 
           <button type="submit" className="btn btn-primary btn-block" disabled={!canSubmit}>
             {pending ? <LoaderCircle size={15} className="spin" /> : <Upload size={15} />}
@@ -215,16 +221,23 @@ export default function DeployForm({ servers, only }: { servers: { id: number; n
               ? progress < 1
                 ? `Lade hoch, ${Math.floor(progress * 100)} %`
                 : "Verteile auf die Server..."
-              : `${files.length} Plugin${files.length === 1 ? "" : "s"} auf ${selected.size} Server deployen`}
+              : submitLabel(files.length, selected.size)}
           </button>
           {pending && <progress className="progress" value={progress} aria-label="Upload" />}
           {tooLarge && (
             <Alert tone="danger">
-              Zusammen {formatBytes(totalBytes)}, erlaubt sind {formatBytes(MAX_UPLOAD_BYTES)} pro Deploy.
+              Zusammen {formatBytes(totalBytes)}, erlaubt sind {formatBytes(MAX_UPLOAD_BYTES)} auf einmal.
             </Alert>
           )}
         </Card>
       </div>
     </form>
   );
+}
+
+/** Sagt auf dem Button, was noch fehlt oder was gleich passiert. */
+function submitLabel(files: number, servers: number) {
+  if (files === 0) return "Erst eine JAR auswählen";
+  if (servers === 0) return "Erst einen Server auswählen";
+  return `${files === 1 ? "1 Plugin" : `${files} Plugins`} auf ${servers === 1 ? "1 Server" : `${servers} Server`} installieren`;
 }

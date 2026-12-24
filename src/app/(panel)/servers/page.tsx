@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { importServer } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
 import { Plus, Power, RefreshCw, Server, TriangleAlert, Users } from "@/components/icons";
+import { SectionTabs } from "@/components/section-tabs";
 import { StatCards } from "@/components/stat-cards";
 import { Alert, Card, Empty, PageHeader } from "@/components/ui";
 import { dashboardStats, listAssignments, listPlugins, listServers } from "@/lib/db";
@@ -37,6 +38,7 @@ export default async function ServersPage() {
   return (
     <div className="page">
       <PageHeader title="Server" subtitle="Deine Minecraft-Server aus Pelican" aside={manage && <AddServerDialog />} />
+      <SectionTabs />
 
       {servers.length === 0 ? (
         <Card>

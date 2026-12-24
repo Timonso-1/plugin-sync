@@ -1,11 +1,12 @@
 "use client";
 
-import { ChevronDown, ChevronRight, ChevronsUpDown, LogOut, PanelLeft, PackageCheck } from "@/components/icons";
+import { ChevronRight, ChevronsUpDown, LogOut, PanelLeft, PackageCheck } from "@/components/icons";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Ability } from "@/lib/permissions";
 import { findNav, visibleNav } from "./nav";
+import { NavContext } from "./section-tabs";
 import { ToastProvider } from "./toast";
 
 export interface ShellUser {
@@ -49,7 +50,6 @@ export function PanelShell({
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [closedGroups, setClosedGroups] = useState<Set<string>>(new Set());
 
   useEffect(() => setCollapsed(readCollapsed()), []);
   useEffect(() => setMobileOpen(false), [pathname]);
@@ -65,16 +65,10 @@ export function PanelShell({
     });
   };
 
-  const toggleGroup = (label: string) =>
-    setClosedGroups((current) => {
-      const next = new Set(current);
-      if (next.has(label)) next.delete(label);
-      else next.add(label);
-      return next;
-    });
-
-  const active = findNav(pathname);
   const nav = useMemo(() => visibleNav(new Ability(permissions), modules), [permissions, modules]);
+  const active = findNav(nav, pathname);
+  const hasPages = (active?.item.pages?.length ?? 0) > 1;
+  const isExact = active?.page.href === pathname;
 
   return (
     <div className={`shell${collapsed ? " is-collapsed" : ""}${mobileOpen ? " is-mobile-open" : ""}`}>
@@ -90,34 +84,27 @@ export function PanelShell({
         </Link>
 
         <nav className="sidebar-nav">
-          {nav.map((group) => {
-            const closed = closedGroups.has(group.label);
-            return (
-              <div key={group.label} className="nav-group">
-                <button type="button" className="nav-group-label" aria-expanded={!closed} onClick={() => toggleGroup(group.label)}>
-                  {group.label}
-                  <ChevronDown size={14} className={closed ? "rotate" : undefined} />
-                </button>
-                {!closed &&
-                  group.items.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = active?.item.href === item.href;
-                    return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        className={`nav-item${isActive ? " is-active" : ""}`}
-                        title={item.label}
-                        aria-current={isActive ? "page" : undefined}
-                      >
-                        <Icon size={16} />
-                        <span>{item.label}</span>
-                      </Link>
-                    );
-                  })}
-              </div>
-            );
-          })}
+          {nav.map((group) => (
+            <div key={group.label} className="nav-group">
+              <span className="nav-group-label">{group.label}</span>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const isActive = active?.item === item;
+                return (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`nav-item${isActive ? " is-active" : ""}`}
+                    title={item.label}
+                    aria-current={isActive ? "page" : undefined}
+                  >
+                    <Icon size={16} />
+                    <span>{item.label}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
         <UserMenu user={user} signOutAction={signOutAction} />
@@ -132,13 +119,29 @@ export function PanelShell({
           </button>
           <span className="topbar-divider" />
           <nav className="breadcrumb" aria-label="Brotkrumen">
-            <span className="muted">{active?.group.label ?? "PluginSync"}</span>
-            <ChevronRight size={14} className="muted" />
-            <span>{active?.item.label ?? "Seite"}</span>
+            {active ? (
+              <>
+                <Link href={active.item.href} aria-current={!hasPages && isExact ? "page" : undefined}>
+                  {active.item.label}
+                </Link>
+                {hasPages && (
+                  <>
+                    <ChevronRight size={14} className="muted" />
+                    <Link href={active.page.href} aria-current={isExact ? "page" : undefined}>
+                      {active.page.label}
+                    </Link>
+                  </>
+                )}
+              </>
+            ) : (
+              <span>PluginSync</span>
+            )}
           </nav>
         </header>
         <main className="content">
-          <ToastProvider>{children}</ToastProvider>
+          <NavContext.Provider value={nav}>
+            <ToastProvider>{children}</ToastProvider>
+          </NavContext.Provider>
         </main>
       </div>
     </div>

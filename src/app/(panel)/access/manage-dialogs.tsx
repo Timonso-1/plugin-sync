@@ -111,7 +111,7 @@ export function ManagePersonDialog({ person, data, onClose }: { person: PersonIt
           },
           {
             key: "grants",
-            label: "Einzelrechte",
+            label: "Zusätzliche Rechte",
             icon: <ShieldCheck size={14} />,
             content: <Grants owner={{ userId: person.id }} grants={person.grants} servers={data.servers} />,
           },

@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/session";
 import DeployForm from "./deploy-form";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Deploy" };
+export const metadata = { title: "Hochladen" };
 
 export default async function DeployPage({ searchParams }: { searchParams: Promise<{ server?: string | string[] }> }) {
   const { ability } = await requireUser();
@@ -20,8 +20,8 @@ export default async function DeployPage({ searchParams }: { searchParams: Promi
   return (
     <div className="page">
       <PageHeader
-        title="Plugins deployen"
-        subtitle="JARs hochladen, alte Versionen werden anhand des Plugin-Namens erkannt und ersetzt."
+        title="Plugins hochladen"
+        subtitle="Installiert deine JAR-Dateien auf einem oder mehreren Servern gleichzeitig"
       />
       {servers.length === 0 ? (
         <Card>

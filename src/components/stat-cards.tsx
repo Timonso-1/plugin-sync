@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import type { Tone } from "./ui";
 
@@ -7,22 +8,32 @@ export interface StatCard {
   icon: ReactNode;
   tone?: Tone | "accent";
   hint?: string;
+  /** Macht die Karte zum Link auf die passende Seite. */
+  href?: string;
 }
 
 /** Kennzahlen am Seitenanfang. */
 export function StatCards({ cards }: { cards: StatCard[] }) {
   return (
-    <ul className="stat-cards" data-count={cards.length}>
+    <ul className="stat-cards">
       {cards.map((card) => (
-        <li key={card.label} className="stat-card">
-          <StatContent {...card} />
+        <li key={card.label}>
+          {card.href ? (
+            <Link href={card.href} className="stat-card">
+              <StatContent {...card} />
+            </Link>
+          ) : (
+            <div className="stat-card">
+              <StatContent {...card} />
+            </div>
+          )}
         </li>
       ))}
     </ul>
   );
 }
 
-export function StatContent({ label, value, icon, tone = "neutral", hint }: StatCard) {
+function StatContent({ label, value, icon, tone = "neutral", hint }: StatCard) {
   return (
     <>
       <span className={`stat-icon tone-${tone}`}>{icon}</span>

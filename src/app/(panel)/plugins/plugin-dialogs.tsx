@@ -20,19 +20,19 @@ export function AddPluginDialog({ servers }: { servers: ServerOption[] }) {
       triggerVariant="primary"
       triggerSize="md"
       title="Plugin hinzufügen"
-      description="PluginSync prüft die Quelle regelmäßig und verteilt neue Versionen."
+      description="PluginSync sucht dort regelmäßig nach neuen Versionen."
       action={addPlugin}
       submitLabel="Hinzufügen"
     >
       <PluginFields />
       {servers.length > 0 && (
         <div className="field">
-          <span>Server</span>
+          <span>Auf welche Server?</span>
           <ServerChips servers={servers} checked={() => true} />
         </div>
       )}
       <Toggle name="auto_update" checked>
-        Auto-Update aktiv
+        Neue Versionen automatisch installieren
       </Toggle>
     </FormDialog>
   );
@@ -43,7 +43,7 @@ export function EditPluginDialog({ plugin }: { plugin: PluginRow }) {
     <FormDialog
       trigger={
         <>
-          <Pencil size={14} /> Quelle bearbeiten
+          <Pencil size={14} /> Bearbeiten
         </>
       }
       triggerVariant="menu"

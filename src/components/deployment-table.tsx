@@ -23,7 +23,7 @@ export function DeploymentTable({ entries, hide }: { entries: DeploymentRow[]; h
           status: (
             <span className="badges">
               <StatusBadge status={entry.status} action={entry.action} />
-              {entry.trigger === "auto" && <Badge tone="info">Auto</Badge>}
+              {entry.trigger === "auto" && <Badge>Automatisch</Badge>}
             </span>
           ),
           time: <span className="muted">{formatDateTime(entry.created_at)}</span>,

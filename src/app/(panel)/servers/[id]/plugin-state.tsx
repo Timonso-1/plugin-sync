@@ -14,6 +14,6 @@ const STATES: Record<PluginState, { label: string; tone: Tone } | null> = {
 
 export function PluginStateBadge({ info }: { info: PluginInfo }) {
   const state = STATES[info.state];
-  if (!state) return <span className="faint">Nicht überwacht</span>;
+  if (!state) return <span className="faint">Updates von Hand</span>;
   return <Badge tone={state.tone}>{info.state === "update" ? `Update auf ${info.detail}` : state.label}</Badge>;
 }

@@ -10,15 +10,14 @@ Dateinamens.
 - **Startprüfung**: lädt ein Plugin nach dem Neustart nicht oder stürzt der Server ab, kommt die alte Version zurück
 - **Auto-Update**: GitHub Releases (auch private Repos mit Token), Modrinth und Hangar, Intervall per `UPDATE_INTERVAL_MINUTES`,
   auf Wunsch sofort per GitHub-Webhook. Der Versionsstand wird pro Server geführt.
-- **Rollback**: die letzten Versionen jedes Plugins liegen auf dem Server und lassen sich im Verlauf zurückspielen
+- **Rollback**: die letzten Versionen jedes Plugins liegen auf dem Server und lassen sich unter Verlauf, Alte Versionen zurückholen
 - **Stufenweise**: automatische Updates erst auf dem Testserver, nach sauberem Start auf den übrigen
 - **Wartungsfenster**: automatische Updates nur zu bestimmten Zeiten und auf Wunsch nur, wenn niemand online ist
-- **Bestand**: Gegenüberstellung, welches Plugin in welcher Version auf welchem Server liegt, mit Entfernen und
+- **Plugins, Auf den Servern**: Gegenüberstellung, welches Plugin in welcher Version auf welchem Server liegt, mit Entfernen und
   Erkennung von Modrinth-Plugins
-- **Serverseite**: Auslastung und offene Punkte auf einen Blick, dazu Tabs für Plugins, Verlauf, Backups und Details
-- **Aufgaben**: alles, was im Hintergrund läuft, mit Log
-- **Verlauf**: jede Aktion pro Server und Plugin, mit Filter
-- **Protokoll**: wer sich angemeldet und was ausgelöst hat, auch abgelehnte Anmeldungen, 180 Tage lang
+- **Serverseite**: Auslastung und offene Punkte auf einen Blick, dazu Tabs für Plugins, Verlauf, alte Versionen und Details
+- **Verlauf**: jede Installation pro Server und Plugin mit Filter, alles, was im Hintergrund läuft, mit Log, und wer sich
+  angemeldet und was geändert hat, auch abgelehnte Anmeldungen, 180 Tage lang
 - **Benachrichtigung**: Updates und neue Fehler optional per Discord-Webhook
 - **Module**, einzeln abschaltbar: [Server-Updater](#modul-server-updater) und [PR-Testserver](#modul-pr-testserver)
 - **Login**: GitHub oder Discord, nur freigegebene Accounts
@@ -153,15 +152,15 @@ aussperren. Alle anderen gibst du unter Zugriff frei, per GitHub-Name oder Disco
 Rechte kommen aus Rollen und aus Einzelrechten einer Person, beides zählt zusammen:
 
 - **Auf Servern**: ansehen, Plugins installieren, zurücksetzen, entfernen, neu starten, Einstellungen ändern,
-  Server-Software verwalten. Jeweils für einen Server oder für alle, auch künftige.
-- **Im ganzen Panel**: Plugin-Quellen, Server, PR-Testserver, Einstellungen und Zugriff verwalten, Aufgaben und
-  Protokoll ansehen.
+  Paper und Velocity verwalten. Jeweils für einen Server oder für alle, auch künftige.
+- **Im ganzen Panel**: Plugin-Quellen, Server, PR-Testserver, Einstellungen und Zugriff verwalten, im
+  Verlauf Hintergrund und Änderungen ansehen.
 
 Beim ersten Start entstehen die Rollen Administrator, Deployer und Zuschauer.
 
 - Installieren schließt den Neustart nach dem Deploy ein.
 - Eine Plugin-Quelle ändern oder zuweisen braucht zusätzlich das Recht zum Installieren auf den betroffenen Servern.
-- Aufgaben und Protokoll zeigen auch Namen von Servern, die jemand sonst nicht sieht.
+- Die Reiter Hintergrund und Wer hat was getan zeigen auch Namen von Servern, die jemand sonst nicht sieht.
 - Wer Zugriffe verwaltet, kann nur vergeben und entziehen, was er selbst darf.
 
 ## Sicherheit

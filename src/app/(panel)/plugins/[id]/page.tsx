@@ -21,7 +21,7 @@ export const metadata = { title: "Plugin" };
 const WAITING: Record<Exclude<Decision, "deploy">, { tone: Tone; label: string }> = {
   stage: { tone: "neutral", label: "Wartet auf den Testserver" },
   blocked: { tone: "warning", label: "Angehalten, Testserver wurde zurückgesetzt" },
-  window: { tone: "neutral", label: "Wartet auf das Wartungsfenster" },
+  window: { tone: "neutral", label: "Wartet auf die erlaubte Uhrzeit" },
 };
 
 export default async function PluginPage({ params }: { params: Promise<{ id: string }> }) {
@@ -79,57 +79,55 @@ export default async function PluginPage({ params }: { params: Promise<{ id: str
           { label: "Neueste Version", value: plugin.latest_version ?? "unbekannt", icon: <Puzzle size={18} />, tone: "accent" },
           { label: "Server", value: assigned.length, icon: <Server size={18} />, tone: "info" },
           {
-            label: "Auto-Update",
-            value: plugin.auto_update ? "An" : "Aus",
+            label: "Installiert Updates",
+            value: plugin.auto_update ? "Automatisch" : "Von Hand",
             icon: <RefreshCw size={18} />,
             tone: plugin.auto_update ? "success" : "neutral",
           },
-          { label: "Geprüft", value: formatRelative(plugin.last_checked), icon: <Clock size={18} /> },
+          { label: "Zuletzt geprüft", value: formatRelative(plugin.last_checked), icon: <Clock size={18} /> },
         ]}
       />
 
-      <div className="grid-main">
-        <div className="stack">
-          <Card
-            title="Server"
-            subtitle="Welche Version wo installiert ist"
-            action={<PluginStatus plugin={plugin} assignments={assigned.map((server) => byServer.get(server.id)!)} />}
-            flush
-          >
-            <DataTable
-              columns={[
-                { key: "server", label: "Server", sortable: true },
-                { key: "version", label: "Version" },
-                { key: "state", label: "Stand" },
-              ]}
-              rows={assigned.map((server) => {
-                const entry = byServer.get(server.id)!;
-                return {
-                  id: server.id,
-                  href: `/servers/${server.id}`,
-                  sort: { server: server.name },
-                  cells: {
-                    server: server.name,
-                    version: <span className="mono">{entry.installed_version ?? "noch nicht verteilt"}</span>,
-                    state: <VersionState plugin={plugin} entry={entry} decision={plan.get(server.id) ?? "deploy"} />,
-                  },
-                };
-              })}
-              empty={
-                <Empty icon={<Server size={20} />} title="Keinem Server zugewiesen">
-                  Die Quelle wird nur geprüft, nichts wird verteilt.
-                </Empty>
-              }
-            />
-          </Card>
+      <Card
+        title="Server"
+        subtitle="Wo das Plugin läuft und was als Nächstes passiert"
+        action={<PluginStatus plugin={plugin} assignments={assigned.map((server) => byServer.get(server.id)!)} />}
+        flush
+      >
+        <DataTable
+          columns={[
+            { key: "server", label: "Server", sortable: true },
+            { key: "version", label: "Version" },
+            { key: "state", label: "Stand" },
+          ]}
+          rows={assigned.map((server) => {
+            const entry = byServer.get(server.id)!;
+            return {
+              id: server.id,
+              href: `/servers/${server.id}`,
+              sort: { server: server.name },
+              cells: {
+                server: server.name,
+                version: <span className="mono">{entry.installed_version ?? "noch nicht verteilt"}</span>,
+                state: <VersionState plugin={plugin} entry={entry} decision={plan.get(server.id) ?? "deploy"} />,
+              },
+            };
+          })}
+          empty={
+            <Empty icon={<Server size={20} />} title="Keinem Server zugewiesen">
+              PluginSync prüft nur auf neue Versionen. Über das Menü oben rechts weist du Server zu.
+            </Empty>
+          }
+        />
+      </Card>
 
-          <Card title="Verlauf" subtitle="Die letzten 20 Aktionen" flush>
-            <DeploymentTable entries={history} hide="plugin" />
-          </Card>
-        </div>
+      <div className="grid-half">
+        <Card title="Verlauf" subtitle="Die letzten 20 Installationen" flush>
+          <DeploymentTable entries={history} hide="plugin" />
+        </Card>
 
         <Card
-          title="Änderungen"
+          title="Was ist neu"
           subtitle={plugin.latest_version ? `In Version ${plugin.latest_version}` : undefined}
           action={
             plugin.latest_url && (

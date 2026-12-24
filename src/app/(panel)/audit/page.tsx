@@ -1,14 +1,16 @@
 import { ScrollText } from "@/components/icons";
 import { DataTable } from "@/components/data-table";
+import { FilterForm } from "@/components/filter-form";
 import { NoAccess } from "@/components/no-access";
 import { Pager } from "@/components/pager";
+import { SectionTabs } from "@/components/section-tabs";
 import { Badge, Card, Empty, PageHeader, type Tone } from "@/components/ui";
 import { AUDIT_ACTIONS, countAudit, listAudit, type AuditAction } from "@/lib/audit";
 import { requireUser } from "@/lib/session";
 import { formatDateTime } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Protokoll" };
+export const metadata = { title: "Wer hat was getan" };
 
 const PAGE_SIZE = 20;
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -28,19 +30,18 @@ export default async function AuditPage({ searchParams }: { searchParams: Search
 
   return (
     <div className="page">
-      <PageHeader title="Protokoll" subtitle="Wer sich angemeldet und was ausgelöst hat, 180 Tage lang" />
-      <Card title="Einträge" subtitle={`${total} ${search ? "gefunden" : "insgesamt"}`} flush>
-        <form className="toolbar" action="/audit">
-          <input type="search" name="q" className="search-input" placeholder="Person oder Ziel suchen" defaultValue={search} aria-label="Person oder Ziel suchen" />
-          <button type="submit" className="btn btn-secondary">
-            Suchen
-          </button>
-        </form>
+      <PageHeader title="Verlauf" subtitle="Anmeldungen und alles, was jemand im Panel geändert hat. Einträge bleiben 180 Tage." />
+      <SectionTabs />
+      <Card flush>
+        <FilterForm action="/audit">
+          <input type="search" name="q" placeholder="Person oder Name suchen" defaultValue={search} aria-label="Person oder Name suchen" />
+          <span className="toolbar-end muted small">{`${total} Einträge`}</span>
+        </FilterForm>
         <DataTable
           columns={[
             { key: "actor", label: "Person" },
-            { key: "action", label: "Aktion" },
-            { key: "target", label: "Ziel", wide: true },
+            { key: "action", label: "Was" },
+            { key: "target", label: "Betrifft", wide: true },
             { key: "time", label: "Zeit", align: "end", wide: true },
           ]}
           rows={rows.map((row) => {
@@ -55,7 +56,7 @@ export default async function AuditPage({ searchParams }: { searchParams: Search
                   </div>
                 ),
                 action: <Badge tone={known?.tone}>{known?.label ?? row.action}</Badge>,
-                target: row.target ?? <span className="faint">keins</span>,
+                target: row.target ?? <span className="faint">–</span>,
                 time: <span className="muted">{formatDateTime(row.created_at)}</span>,
               },
             };

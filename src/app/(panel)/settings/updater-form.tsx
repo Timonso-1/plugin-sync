@@ -9,14 +9,14 @@ export default function UpdaterForm({ config }: { config: ServerUpdaterConfig })
   return (
     <SettingsForm
       title="Server-Updater"
-      subtitle="Neue Paper- und Velocity-Builds mit Backup, Testserver und Rollback"
+      subtitle="Hält Paper und Velocity aktuell. Vorher gibt es ein Backup, und startet der Server nicht mehr, kommt es zurück."
       action={saveUpdaterSettings}
     >
       <Toggle name="enabled" checked={config.enabled}>
-        Modul eingeschaltet
+        Eingeschaltet
       </Toggle>
       <Toggle name="allow_unstable" checked={config.allowUnstable}>
-        Auch Alpha- und Beta-Builds
+        Auch unfertige Builds nehmen (Alpha und Beta)
       </Toggle>
     </SettingsForm>
   );

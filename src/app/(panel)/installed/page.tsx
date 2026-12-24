@@ -2,6 +2,7 @@ import { Boxes, LoaderCircle } from "@/components/icons";
 import Link from "next/link";
 import { Suspense } from "react";
 import { DataTable } from "@/components/data-table";
+import { SectionTabs } from "@/components/section-tabs";
 import { Alert, Badge, Card, Empty, PageHeader, type Tone } from "@/components/ui";
 import type { Ability } from "@/lib/permissions";
 import { listPlugins, listServers, type ServerRow } from "@/lib/db";
@@ -14,13 +15,13 @@ import RemoveForm from "./remove-form";
 import Suggestions from "./suggestions";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Bestand" };
+export const metadata = { title: "Auf den Servern" };
 
 const STATE: Record<MatrixRow["state"], { tone: Tone; label: string }> = {
-  same: { tone: "success", label: "Gleich" },
-  different: { tone: "warning", label: "Abweichend" },
+  same: { tone: "success", label: "Überall gleich" },
+  different: { tone: "warning", label: "Verschiedene Versionen" },
   partial: { tone: "neutral", label: "Nicht überall" },
-  duplicate: { tone: "danger", label: "Doppelt" },
+  duplicate: { tone: "danger", label: "Doppelt vorhanden" },
 };
 
 export default async function InstalledPage() {
@@ -29,7 +30,8 @@ export default async function InstalledPage() {
 
   return (
     <div className="page">
-      <PageHeader title="Bestand" subtitle="Welche Plugins in welcher Version auf den Servern liegen" />
+      <PageHeader title="Plugins" subtitle="Alles, was gerade in den Plugin-Ordnern liegt, Server für Server verglichen" />
+      <SectionTabs />
       {servers.length === 0 ? (
         <Card>
           <Empty icon={<Boxes size={20} />} title="Keine Server">
@@ -102,13 +104,14 @@ async function Matrix({ servers, ability }: { servers: ServerRow[]; ability: Abi
           }))}
         />
       )}
-      <Card title="Installierte Plugins" subtitle={`${rows.length} Plugins auf ${readable.length} Servern`} flush>
+      <Card flush>
         <DataTable
           searchLabel="Plugin suchen"
+          toolbar={<span className="muted small">{`${rows.length} Plugins auf ${readable.length} Servern`}</span>}
           columns={[
             { key: "name", label: "Plugin", sortable: true },
             ...readable.map((server) => ({ key: `server-${server.id}`, label: server.name })),
-            { key: "state", label: "Stand", sortable: true },
+            { key: "state", label: "Vergleich", sortable: true },
             { key: "actions", label: "", align: "end" as const },
           ]}
           rows={rows.map((row) => {

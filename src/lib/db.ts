@@ -553,7 +553,3 @@ export async function dailyActivity(scope: Scope, days: number): Promise<DailyAc
     return { day, success: Number(row?.success ?? 0), error: Number(row?.error ?? 0) };
   });
 }
-
-export function pluginsWithErrors(): Promise<PluginRow[]> {
-  return query<PluginRow>("SELECT * FROM plugins WHERE last_error IS NOT NULL ORDER BY COALESCE(name, ref)");
-}

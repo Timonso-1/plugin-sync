@@ -18,11 +18,11 @@ export default async function SettingsPage() {
 
   return (
     <div className="page">
-      <PageHeader title="Einstellungen" subtitle="Module ein- und ausschalten. Schlüssel und Tokens stehen nur in der Umgebung." />
+      <PageHeader title="Einstellungen" subtitle="Zusatzfunktionen ein- und ausschalten. Schlüssel und Tokens stehen in der .env oder in Coolify, nicht hier." />
       <div className="stack settings">
         {problems.length > 0 && (
           <Alert tone="danger">
-            <strong>In der Umgebung stimmt etwas nicht</strong>
+            <strong>In der .env oder in Coolify stimmt etwas nicht</strong>
             <ul className="alert-list">
               {problems.map((problem) => (
                 <li key={problem}>{problem}</li>

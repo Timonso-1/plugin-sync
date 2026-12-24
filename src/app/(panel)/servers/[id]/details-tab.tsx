@@ -1,13 +1,23 @@
 import type { ReactNode } from "react";
 import { Card } from "@/components/ui";
 import type { ServerRow } from "@/lib/db";
+import type { Ability } from "@/lib/permissions";
 import { javaVersion, type ServerOverview } from "@/lib/server-overview";
+import { EditServerDialog } from "../server-dialogs";
 
-export default async function DetailsTab({ server, overview }: { server: ServerRow; overview: Promise<ServerOverview> }) {
+export default async function DetailsTab({
+  server,
+  overview,
+  ability,
+}: {
+  server: ServerRow;
+  overview: Promise<ServerOverview>;
+  ability: Ability;
+}) {
   const { details, ping, software, status } = await overview;
   return (
     <div className="grid-half">
-      <Card title="Server">
+      <Card title="Server" subtitle="Angaben aus Pelican">
         <Facts
           rows={[
             ["Software", software && `${software.label}${software.build ? `, Build ${software.build}` : ""}`],
@@ -25,7 +35,11 @@ export default async function DetailsTab({ server, overview }: { server: ServerR
           ]}
         />
       </Card>
-      <Card title="Update-Regeln">
+      <Card
+        title="Regeln für Updates"
+        subtitle="Wann und wie dieser Server neue Versionen bekommt"
+        action={ability.canOn("edit", server.id) && <EditServerDialog server={server} variant="secondary" />}
+      >
         <Facts
           rows={[
             ["Reihenfolge", server.canary ? "Testserver, bekommt Updates zuerst" : "Nach dem Testserver, falls es einen gibt"],

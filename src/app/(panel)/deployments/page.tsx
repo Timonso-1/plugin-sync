@@ -1,8 +1,9 @@
-import { BackupTable } from "@/components/backup-table";
 import { DeploymentTable } from "@/components/deployment-table";
+import { FilterForm } from "@/components/filter-form";
 import { Pager } from "@/components/pager";
+import { SectionTabs } from "@/components/section-tabs";
 import { Card, PageHeader } from "@/components/ui";
-import { countDeployments, listBackups, listDeployments, listServers, type DeploymentFilter } from "@/lib/db";
+import { countDeployments, listDeployments, listServers, type DeploymentFilter } from "@/lib/db";
 import { scopeFor } from "@/lib/scope";
 import { requireUser } from "@/lib/session";
 
@@ -34,8 +35,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams: 
     search: first(params.q).trim().slice(0, 100) || undefined,
   };
 
-  const [allBackups, total] = await Promise.all([listBackups(), countDeployments(filter)]);
-  const backups = allBackups.filter((backup) => ability.canOn("view", backup.server_id));
+  const total = await countDeployments(filter);
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(positive(first(params.page)) ?? 1, pages);
   const deployments = await listDeployments(filter, PAGE_SIZE, (page - 1) * PAGE_SIZE);
@@ -51,40 +51,33 @@ export default async function DeploymentsPage({ searchParams }: { searchParams: 
 
   return (
     <div className="page">
-      <PageHeader title="Verlauf" subtitle="Alle Aktionen und gesicherte alte Versionen" />
+      <PageHeader title="Verlauf" subtitle="Was wann auf welchem Server installiert, zurückgesetzt oder entfernt wurde" />
+      <SectionTabs />
 
-      <div className="grid-main">
-        <Card title="Aktionen" subtitle={`${total} Einträge`} flush>
-          <form className="toolbar filter" action="/deployments">
-            <input name="q" placeholder="Plugin suchen" defaultValue={filter.search} aria-label="Plugin suchen" />
-            <select name="server" defaultValue={filter.serverId ?? ""} aria-label="Server">
-              <option value="">Alle Server</option>
-              {servers.map((server) => (
-                <option key={server.id} value={server.id}>
-                  {server.name}
-                </option>
-              ))}
-            </select>
-            <select name="status" defaultValue={filter.status ?? ""} aria-label="Status">
-              <option value="">Jeder Status</option>
-              <option value="success">Erfolgreich</option>
-              <option value="skipped">Übersprungen</option>
-              <option value="error">Fehler</option>
-            </select>
-            <button type="submit" className="btn btn-secondary">
-              Filtern
-            </button>
-          </form>
+      <Card flush>
+        <FilterForm action="/deployments">
+          <input type="search" name="q" placeholder="Plugin suchen" defaultValue={filter.search} aria-label="Plugin suchen" />
+          <select name="server" defaultValue={filter.serverId ?? ""} aria-label="Server">
+            <option value="">Alle Server</option>
+            {servers.map((server) => (
+              <option key={server.id} value={server.id}>
+                {server.name}
+              </option>
+            ))}
+          </select>
+          <select name="status" defaultValue={filter.status ?? ""} aria-label="Ergebnis">
+            <option value="">Jedes Ergebnis</option>
+            <option value="success">Erfolgreich</option>
+            <option value="skipped">Übersprungen</option>
+            <option value="error">Fehler</option>
+          </select>
+          <span className="toolbar-end muted small">{`${total} Einträge`}</span>
+        </FilterForm>
 
-          <DeploymentTable entries={deployments} />
+        <DeploymentTable entries={deployments} />
 
-          <Pager page={page} pages={pages} href={pageLink} />
-        </Card>
-
-        <Card title="Rollback" subtitle="Ersetzte Versionen, die noch auf dem Server liegen" flush>
-          <BackupTable backups={backups} servers={servers} ability={ability} showServer />
-        </Card>
-      </div>
+        <Pager page={page} pages={pages} href={pageLink} />
+      </Card>
     </div>
   );
 }

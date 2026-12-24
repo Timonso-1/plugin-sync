@@ -14,8 +14,8 @@ interface Item {
 export default function Suggestions({ items }: { items: Item[] }) {
   return (
     <Card
-      title="Auf Modrinth erkannt"
-      subtitle="Installiert, aber noch nicht überwacht. Auto-Update bleibt nach dem Übernehmen aus."
+      title="Diese Plugins kann PluginSync aktuell halten"
+      subtitle="Auf Modrinth gefunden. Nach dem Übernehmen wird nur geprüft, installiert wird erst, wenn du es einschaltest."
       action={
         items.length > 1 && (
           <ActionButton

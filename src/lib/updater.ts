@@ -38,7 +38,7 @@ export interface UpdateOptions {
 const REASONS: Record<Exclude<Decision, "deploy">, string> = {
   stage: "wartet auf den Testserver",
   blocked: "angehalten, der Testserver wurde wegen dieser Version zurückgesetzt",
-  window: "wartet auf das Wartungsfenster",
+  window: "wartet auf die erlaubte Uhrzeit",
 };
 
 /** Legt den Check als Aufgabe an, ausgeführt wird er vom Worker. */

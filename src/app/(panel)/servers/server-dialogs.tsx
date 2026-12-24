@@ -34,7 +34,7 @@ export function AddServerDialog() {
   );
 }
 
-export function EditServerDialog({ server }: { server: ServerRow }) {
+export function EditServerDialog({ server, variant = "menu" }: { server: ServerRow; variant?: "menu" | "secondary" }) {
   return (
     <FormDialog
       trigger={
@@ -42,7 +42,7 @@ export function EditServerDialog({ server }: { server: ServerRow }) {
           <Pencil size={14} /> Bearbeiten
         </>
       }
-      triggerVariant="menu"
+      triggerVariant={variant}
       title={`${server.name} bearbeiten`}
       size="lg"
       action={editServer.bind(null, server.id)}
@@ -62,13 +62,13 @@ export function EditServerDialog({ server }: { server: ServerRow }) {
 
       <h3>Automatische Updates</h3>
       <Toggle name="canary" checked={server.canary}>
-        Testserver: Updates hier zuerst, danach auf den anderen
+        Das ist der Testserver: Updates kommen hier zuerst an, danach auf den anderen
       </Toggle>
       <Toggle name="only_empty" checked={server.only_empty}>
         Nur aktualisieren, wenn niemand online ist
       </Toggle>
       <div className="field-pair">
-        <Field label="Wartungsfenster ab" name="window_start" type="time" defaultValue={server.window_start ?? ""} />
+        <Field label="Nur aktualisieren ab" name="window_start" type="time" defaultValue={server.window_start ?? ""} hint="Beides leer heißt jederzeit" />
         <Field label="bis" name="window_end" type="time" defaultValue={server.window_end ?? ""} />
       </div>
       <Field

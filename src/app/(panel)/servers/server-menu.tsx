@@ -42,7 +42,7 @@ export function serverMenu(server: ServerRow, ability: Ability) {
           danger
           confirm={{
             title: `${server.name} aus PluginSync entfernen?`,
-            text: "Auf dem Server selbst wird nichts gelöscht. Backups bleiben dort liegen, lassen sich hier aber nicht mehr zurückspielen. Rechte, die nur für diesen Server gelten, verschwinden.",
+            text: "Auf dem Server selbst wird nichts gelöscht. Gesicherte alte Versionen bleiben dort liegen, lassen sich hier aber nicht mehr zurückspielen. Rechte, die nur für diesen Server gelten, verschwinden.",
             label: "Entfernen",
             danger: true,
           }}
