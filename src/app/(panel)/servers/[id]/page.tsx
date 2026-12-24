@@ -14,6 +14,8 @@ import { loadOverview, type ServerOverview } from "@/lib/server-overview";
 import { requireUser } from "@/lib/session";
 import { errorMessage } from "@/lib/util";
 import { RestartServer, serverMenu } from "../server-menu";
+import ConfigsTab from "./configs-tab";
+import Console from "./console";
 import DetailsTab from "./details-tab";
 import OverviewTab from "./overview-tab";
 import PluginsTab from "./plugins-tab";
@@ -25,8 +27,9 @@ export const metadata = { title: "Server" };
 /** Für die Anzeige von Ladefehlern lohnt es sich nicht, riesige Logs zu laden. */
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
 
-const TABS = { overview: "Übersicht", plugins: "Plugins", history: "Verlauf", backups: "Alte Versionen", details: "Details und Regeln" } as const;
+const TABS = { overview: "Übersicht", plugins: "Plugins", configs: "Configs", console: "Konsole", history: "Verlauf", backups: "Alte Versionen", details: "Details und Regeln" } as const;
 type Tab = keyof typeof TABS;
+const single = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 const isTab = (value: unknown): value is Tab => typeof value === "string" && Object.hasOwn(TABS, value);
 
 export default async function ServerPage({
@@ -34,7 +37,7 @@ export default async function ServerPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string | string[] }>;
+  searchParams: Promise<Record<"tab" | "folder" | "file", string | string[] | undefined>>;
 }) {
   const { ability } = await requireUser();
   const id = Number((await params).id);
@@ -42,8 +45,11 @@ export default async function ServerPage({
   const server = ability.canOn("view", id) ? await getServer(id) : null;
   if (!server || server.kind !== "managed") notFound();
 
-  const { tab: wanted } = await searchParams;
-  const tab: Tab = isTab(wanted) ? wanted : "overview";
+  const { tab: wanted, folder, file } = await searchParams;
+  // Diese beiden Bereiche brauchen ein eigenes Recht
+  const hidden = (["configs", "console"] as const).filter((entry) => !ability.canOn(entry, server.id));
+  const tabs = Object.entries(TABS).filter(([key]) => !hidden.some((entry) => entry === key));
+  const tab: Tab = isTab(wanted) && tabs.some(([key]) => key === wanted) ? wanted : "overview";
   // Läuft los, ohne die Seite aufzuhalten. Kopf und Tab teilen sich dieselbe Abfrage.
   const overview = loadOverview(server);
   const menu = serverMenu(server, ability);
@@ -71,7 +77,7 @@ export default async function ServerPage({
       />
 
       <nav className="tabs" aria-label="Bereiche">
-        {Object.entries(TABS).map(([key, label]) => (
+        {tabs.map(([key, label]) => (
           <Link
             key={key}
             href={key === "overview" ? `/servers/${server.id}` : `/servers/${server.id}?tab=${key}`}
@@ -97,6 +103,12 @@ export default async function ServerPage({
           <PluginsTab server={server} plugins={loadPlugins(server)} ability={ability} />
         </Suspense>
       )}
+      {tab === "configs" && (
+        <Suspense fallback={<Loading title="Lese Configs" />}>
+          <ConfigsTab server={server} ability={ability} folder={single(folder)} file={single(file)} />
+        </Suspense>
+      )}
+      {tab === "console" && <Console serverId={server.id} />}
       {tab === "history" && (
         <Card
           title="Verlauf"

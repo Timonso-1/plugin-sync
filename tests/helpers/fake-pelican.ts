@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
+import { FakeSocket } from "./websocket";
 
 interface FakeFile {
   data: Buffer;
@@ -15,6 +16,9 @@ export interface FakeServer {
   /** Ordner bleiben auch leer bestehen. */
   directories: Set<string>;
   powerSignals: string[];
+  commands: string[];
+  /** Offene Verbindungen zur Konsole. */
+  sockets: FakeSocket[];
   startedAt: number;
   /**
    * Simuliert den Start: gibt den neuen Zustand und den Inhalt von logs/latest.log zurück.
@@ -25,7 +29,7 @@ export interface FakeServer {
   backups: Map<string, Map<string, FakeFile>>;
 }
 
-type Failure = "upload" | "truncate-upload" | "rename" | "silent-rename" | "list";
+type Failure = "write" | "upload" | "truncate-upload" | "rename" | "silent-rename" | "list";
 
 /**
  * Panel und Wings in einem. Bildet das Verhalten nach, auf das sich PluginSync verlässt:
@@ -42,6 +46,8 @@ export class FakePelican {
   readonly panelServers = new Map<number, { identifier: string; external_id: string | null; body: Record<string, unknown> }>();
   readonly databases = new Map<number, string>();
   failBackups = false;
+  /** Ausgegebene Tokens für die Konsole, das neueste gilt. */
+  consoleTokens: string[] = [];
   private http!: Server;
   private clock = 0;
 
@@ -58,6 +64,26 @@ export class FakePelican {
         },
       );
     });
+    this.http.on("upgrade", (request, stream) => {
+      const server = this.servers.get(new URL(request.url!, this.url).searchParams.get("server")!);
+      // Wings vergleicht den Origin mit der Adresse des Panels
+      if (!server || request.headers.origin !== this.url) return stream.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+      const socket = new FakeSocket(request, stream);
+      server.sockets.push(socket);
+      let known = false;
+      socket.onMessage = (text) => {
+        const { event, args } = JSON.parse(text) as { event: string; args: string[] };
+        if (event === "auth") {
+          if (args[0] !== this.consoleTokens.at(-1)) return socket.send({ event: "jwt error", args: ["jwt: invalid"] });
+          socket.send({ event: "auth success" });
+          if (!known) socket.send({ event: "status", args: [server.state] });
+          known = true;
+        }
+        if (event === "send logs" && server.state !== "offline") {
+          for (const line of ["[12:00:00 INFO]: Starting", "\u001b[33m[12:00:01 WARN]: Achtung\u001b[0m"]) socket.send({ event: "console output", args: [line] });
+        }
+      };
+    });
     await new Promise<void>((resolve) => this.http.listen(port, "127.0.0.1", resolve));
     this.url = `http://127.0.0.1:${(this.http.address() as AddressInfo).port}`;
   }
@@ -70,7 +96,7 @@ export class FakePelican {
   }
 
   addServer(id: string, name = id, state = "running"): FakeServer {
-    const server: FakeServer = { name, state, files: new Map(), directories: new Set(["/", "/plugins", "/logs"]), powerSignals: [],
+    const server: FakeServer = { name, state, files: new Map(), directories: new Set(["/", "/plugins", "/logs"]), powerSignals: [], commands: [], sockets: [],
       startedAt: Date.now() - 3_600_000, status: null, backups: new Map() };
     this.servers.set(id, server);
     return server;
@@ -192,7 +218,25 @@ export class FakePelican {
         server.backups.set(uuid, new Map(server.files));
         return { json: { attributes: { uuid, is_successful: false, completed_at: null } } };
       }
+      case "command": {
+        const { command } = JSON.parse(body.toString()) as { command: string };
+        if (server.state === "offline") return { status: 502, json: {} };
+        server.commands.push(command);
+        for (const socket of server.sockets) if (!socket.closed) socket.send({ event: "console output", args: [`[12:00:02 INFO]: Ergebnis von ${command}`] });
+        return { status: 204 };
+      }
+      case "websocket": {
+        const token = `token-${this.consoleTokens.length + 1}`;
+        this.consoleTokens.push(token);
+        return { json: { data: { token, socket: `${this.url.replace("http", "ws")}/ws?server=${id}` } } };
+      }
       case "files/write":
+        if (this.shouldFail("write")) {
+          // Wings leert die Datei zuerst
+          this.put(id, url.searchParams.get("file")!, Buffer.alloc(0));
+          return { status: 500, json: { error: "disk full" } };
+        }
+        server.directories.add(path.posix.dirname(url.searchParams.get("file")!));
         this.put(id, url.searchParams.get("file")!, body);
         return { status: 204 };
       case "files/create-folder": {

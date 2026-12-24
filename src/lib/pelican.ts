@@ -186,6 +186,16 @@ export async function writeFile(server: string, file: string, content: string): 
   });
 }
 
+/** Schickt einen Befehl an die Konsole. Pelican antwortet mit 502, wenn der Server nicht läuft. */
+export async function sendCommand(server: string, command: string): Promise<void> {
+  await api(`/servers/${server}/command`, { method: "POST", body: JSON.stringify({ command }) });
+}
+
+/** Adresse der Konsole auf dem Node und ein Token dafür, gültig für zehn Minuten. */
+export async function consoleAccess(server: string): Promise<{ token: string; socket: string }> {
+  return ((await (await api(`/servers/${server}/websocket`)).json()) as { data: { token: string; socket: string } }).data;
+}
+
 export interface Address {
   host: string;
   port: number;

@@ -22,6 +22,10 @@ Dateinamens.
   angemeldet und was geändert hat, auch abgelehnte Anmeldungen, 180 Tage lang
 - **Benachrichtigung**: Updates und neue Fehler optional per Discord-Webhook
 - **Module**, einzeln abschaltbar: [Server-Updater](#modul-server-updater) und [PR-Testserver](#modul-pr-testserver)
+- **Konsole**: Ausgabe eines Servers live ansehen und Befehle senden. Die Verbindung läuft über das Panel, jeder Befehl wird
+  protokolliert.
+- **Configs**: Dateien im Plugin-Ordner ansehen, ändern und zwischen Servern vergleichen. Vor jeder Änderung wird die alte
+  Fassung auf dem Server gesichert, zehn pro Datei.
 - **Login**: GitHub oder Discord, nur freigegebene Accounts
 - **Zugriff**: Rollen und Einzelrechte, je Aktion und Server, siehe [Zugriff und Rechte](#zugriff-und-rechte)
 
@@ -146,6 +150,11 @@ Grenzen und Schutz:
   vertraust.
 - Ist das Modul aus, entstehen keine neuen Server. Bestehende werden weiter aufgeräumt.
 
+## Konsole
+
+Wings nimmt die Verbindung nur an, wenn `PELICAN_URL` genau der Adresse entspricht, die in der `config.yml` von Wings unter
+`remote` steht. Nutzt PluginSync eine andere, etwa eine interne, trag sie dort unter `allowed_origins` ein.
+
 ## Zugriff und Rechte
 
 Accounts aus `ALLOWED_USERS` sind immer Administrator. Trag dort nur dich selbst ein, dann kann dich niemand im Panel
@@ -154,12 +163,14 @@ aussperren. Alle anderen gibst du unter Zugriff frei, per GitHub-Name oder Disco
 Rechte kommen aus Rollen und aus Einzelrechten einer Person, beides zählt zusammen:
 
 - **Auf Servern**: ansehen, Plugins installieren, zurücksetzen, entfernen, neu starten, Einstellungen ändern,
-  Paper und Velocity verwalten. Jeweils für einen Server oder für alle, auch künftige.
+  Paper und Velocity verwalten, Configs ansehen und ändern, Konsole nutzen. Jeweils für einen Server oder für alle, auch künftige.
 - **Im ganzen Panel**: Plugin-Quellen, Server, PR-Testserver, Einstellungen und Zugriff verwalten, im
   Verlauf Hintergrund und Änderungen ansehen.
 
 Beim ersten Start entstehen die Rollen Administrator, Deployer und Zuschauer.
 
+- Wer die Konsole nutzen darf, kann damit alles auf dem Server, auch OP vergeben oder ihn stoppen. Configs enthalten oft
+  Passwörter. Beide Rechte hat am Anfang nur der Administrator.
 - Installieren schließt den Neustart nach dem Deploy ein.
 - Eine Plugin-Quelle ändern oder zuweisen braucht zusätzlich das Recht zum Installieren auf den betroffenen Servern.
 - Die Reiter Hintergrund und Wer hat was getan zeigen auch Namen von Servern, die jemand sonst nicht sieht.

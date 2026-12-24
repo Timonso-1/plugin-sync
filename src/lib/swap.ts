@@ -14,7 +14,7 @@ export function joinPath(directory: string, name: string): string {
 
 let backupCounter = 0;
 /** Eindeutig und kurz genug für die üblichen 255 Zeichen eines Dateinamens. */
-function backupNameFor(fileName: string): string {
+export function backupNameFor(fileName: string): string {
   backupCounter = (backupCounter + 1) % 1000;
   const unique = `${Date.now()}-${process.pid % 10_000}-${String(backupCounter).padStart(3, "0")}`;
   return `${unique}-${fileName.slice(-190)}`;

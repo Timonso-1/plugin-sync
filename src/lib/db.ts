@@ -569,3 +569,36 @@ export function listAutoReverts(serverId: number, since: string): Promise<AutoRe
     [serverId, since],
   );
 }
+
+// --- Gesicherte Configs ---
+
+export interface ConfigBackupRow {
+  id: number;
+  server_id: number;
+  path: string;
+  backup_name: string;
+  actor_name: string;
+  created_at: string;
+}
+
+export async function addConfigBackup(backup: Omit<ConfigBackupRow, "id" | "created_at">): Promise<void> {
+  await execute("INSERT INTO config_backups (server_id, path, backup_name, actor_name, created_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP())", [
+    backup.server_id,
+    backup.path,
+    backup.backup_name,
+    backup.actor_name.slice(0, 191),
+  ]);
+}
+
+/** Neueste zuerst. BINARY, weil Pfade auf dem Server Groß- und Kleinschreibung unterscheiden. */
+export function listConfigBackups(serverId: number, path: string): Promise<ConfigBackupRow[]> {
+  return query<ConfigBackupRow>("SELECT * FROM config_backups WHERE server_id = ? AND BINARY path = BINARY ? ORDER BY id DESC", [serverId, path]);
+}
+
+export async function getConfigBackup(id: number): Promise<ConfigBackupRow | null> {
+  return (await query<ConfigBackupRow>("SELECT * FROM config_backups WHERE id = ?", [id]))[0] ?? null;
+}
+
+export async function deleteConfigBackup(id: number): Promise<void> {
+  await execute("DELETE FROM config_backups WHERE id = ?", [id]);
+}

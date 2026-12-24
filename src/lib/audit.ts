@@ -25,6 +25,8 @@ export const AUDIT_ACTIONS = {
   "server.add": { label: "Server angelegt", tone: "success" },
   "server.edit": { label: "Server geändert", tone: "neutral" },
   "server.restart": { label: "Neustart ausgelöst", tone: "warning" },
+  "server.command": { label: "Befehl gesendet", tone: "warning" },
+  "config.edit": { label: "Config geändert", tone: "warning" },
   "server.remove": { label: "Server entfernt", tone: "danger" },
   "plugin.add": { label: "Plugin hinzugefügt", tone: "success" },
   "plugin.edit": { label: "Plugin geändert", tone: "neutral" },

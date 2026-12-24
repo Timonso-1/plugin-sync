@@ -15,6 +15,8 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 const actions = await import("@/app/actions");
 const moduleActions = await import("@/app/module-actions");
 const accessActions = await import("@/app/access-actions");
+const serverActions = await import("@/app/server-actions");
+const { GET: consoleStream } = await import("@/app/api/servers/[id]/console/route");
 const { POST: upload } = await import("@/app/api/deploy/route");
 const { GET: live } = await import("@/app/api/servers/[id]/live/route");
 const { GET: startCheck } = await import("@/app/api/servers/[id]/start-check/route");
@@ -24,7 +26,7 @@ const db = await import("@/lib/db");
 const { DENIED } = await import("@/lib/session");
 const { Ability, ADMIN } = await import("@/lib/permissions");
 
-const TABLES = ["access_grants", "access_role_members", "access_roles", "access_users", "audit_log", "server_software", "job_logs", "jobs", "settings", "backups", "deployments", "plugin_servers", "plugins", "servers"];
+const TABLES = ["access_grants", "access_role_members", "access_roles", "access_users", "audit_log", "server_software", "job_logs", "jobs", "settings", "backups", "config_backups", "deployments", "plugin_servers", "plugins", "servers"];
 
 const form = (values: Record<string, string | string[]>) => {
   const data = new FormData();
@@ -144,7 +146,7 @@ describe.skipIf(!databaseUrl)("Zugriff", () => {
 
   describe("jede Server Action prüft das Recht", () => {
     /** Aufruf je Action. Eine neue ohne Eintrag lässt den Test scheitern. */
-    const calls: Record<string, (ids: { backup: number; plugin: number; grant: number; role: number }) => Promise<unknown>> = {
+    const calls: Record<string, (ids: { config: number; backup: number; plugin: number; grant: number; role: number }) => Promise<unknown>> = {
       previewDeploy: () => actions.previewDeploy([one, two], [{ meta: { name: "P", version: "1", kind: "bukkit", requires: { paper: [] } }, fileName: "p.jar", size: 1 }]),
       rollbackBackup: ({ backup }) => actions.rollbackBackup(backup, null),
       removeInstalled: () => actions.removeInstalled("P", null, form({ servers: [String(one), String(two)] })),
@@ -168,6 +170,10 @@ describe.skipIf(!databaseUrl)("Zugriff", () => {
       updateSoftwareNow: () => moduleActions.updateSoftwareNow(two, null, form({ version: "1.21" })),
       deletePrServer: () => moduleActions.deletePrServer(1, null),
       redeployPrServer: () => moduleActions.redeployPrServer(1, null),
+      sendConsoleCommand: () => serverActions.sendConsoleCommand(one, "op Boese"),
+      saveConfigFile: () => serverActions.saveConfigFile(one, "a.yml", "a: 1", "x", true),
+      loadConfigBackup: ({ config }) => serverActions.loadConfigBackup(config),
+      compareConfig: () => serverActions.compareConfig(one, "a.yml"),
       addRole: () => accessActions.addRole(null, form({ name: "Neu" })),
       removeRole: (ids) => accessActions.removeRole(ids.role, null),
       setMembership: (ids) => accessActions.setMembership(ids.role, "github:2", true, null),
@@ -177,7 +183,7 @@ describe.skipIf(!databaseUrl)("Zugriff", () => {
       invite: () => accessActions.invite(null, form({ provider: "discord", account: "123456789012345678" })),
       removePerson: () => accessActions.removePerson("github:2", null),
     };
-    const exported = [actions, moduleActions, accessActions].flatMap((file) =>
+    const exported = [actions, moduleActions, accessActions, serverActions].flatMap((file) =>
       Object.entries(file).filter(([, value]) => typeof value === "function").map(([name]) => name),
     );
 
@@ -195,11 +201,13 @@ describe.skipIf(!databaseUrl)("Zugriff", () => {
         [one, two],
       );
       const backup = await db.addBackup({ server_id: one, plugin_name: "P", version: "1", file_name: "p.jar", backup_name: "b" });
+      await db.addConfigBackup({ server_id: one, path: "a.yml", backup_name: "c", actor_name: "Bea" });
+      const [{ id: config }] = await db.listConfigBackups(one, "a.yml");
       const [entry] = await access.listGrants();
       const snapshot = async () => Promise.all(TABLES.map(async (table) => (await raw.query(`SELECT * FROM ${table}`))[0]));
 
       const before = await snapshot();
-      expect(await calls[name]({ backup, plugin, grant: entry.id, role: (await role("Eins")).id })).toEqual(DENIED);
+      expect(await calls[name]({ config, backup, plugin, grant: entry.id, role: (await role("Eins")).id })).toEqual(DENIED);
       expect(await snapshot()).toEqual(before);
       expect(fetch).not.toHaveBeenCalled();
     });
@@ -230,6 +238,17 @@ describe.skipIf(!databaseUrl)("Zugriff", () => {
       expect((await send([one])).status).not.toBe(403);
       expect(fetch).toHaveBeenCalled();
     });
+  });
+
+  it("öffnet die Konsole nur mit eigenem Recht", async () => {
+    await access.addGrant({ userId: "github:2" }, "view", null);
+    await access.addGrant({ userId: "github:2" }, "console", one);
+    const ask = async (id: number) => (await consoleStream(new Request("http://x/"), { params: Promise.resolve({ id: String(id) }) })).status;
+    expect(await ask(two)).toBe(404);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await ask(one)).toBe(200);
+    session.user = null;
+    expect(await ask(one)).toBe(401);
   });
 
   it("zeigt die Auslastung nur für erlaubte Server", async () => {

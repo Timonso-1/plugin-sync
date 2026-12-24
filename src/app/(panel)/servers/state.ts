@@ -8,7 +8,7 @@ const STATES: Record<string, { label: string; tone: Tone }> = {
   offline: { label: "Offline", tone: "neutral" },
 };
 
-export function describeState(status: ServerStatus | null): { label: string; tone: Tone } {
+export function describeState(status: Pick<ServerStatus, "state"> | null): { label: string; tone: Tone } {
   if (!status) return { label: "Nicht erreichbar", tone: "danger" };
   return STATES[status.state] ?? { label: status.state, tone: "neutral" };
 }

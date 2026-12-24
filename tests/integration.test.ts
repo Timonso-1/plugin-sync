@@ -19,7 +19,7 @@ import { makeJar } from "./helpers/jar";
 // Braucht eine leere MySQL- oder MariaDB-Datenbank. Die Tabellen darin werden gelöscht!
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
-const TABLES = ["access_grants", "access_role_members", "access_roles", "access_users", "audit_log", "pr_servers", "server_software", "job_logs", "jobs", "start_checks", "settings", "jar_cache", "backups", "deployments", "plugin_servers", "plugins", "servers"];
+const TABLES = ["access_grants", "access_role_members", "access_roles", "access_users", "audit_log", "pr_servers", "server_software", "job_logs", "jobs", "start_checks", "settings", "jar_cache", "config_backups", "backups", "deployments", "plugin_servers", "plugins", "servers"];
 
 /** Schema der ersten Version, damit die Migration bestehender Installationen mitgetestet wird. */
 const LEGACY = [

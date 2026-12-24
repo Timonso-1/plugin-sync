@@ -1032,3 +1032,63 @@ a.list-title { text-decoration: none; }
   .upload { grid-template-rows: auto 1fr; }
   .upload-servers { grid-column: 2; grid-row: 1 / span 2; }
 }
+
+/* ---------- Konsole ---------- */
+
+.link { padding: 0; border: 0; background: none; text-decoration: underline; cursor: pointer; }
+.console-wrap { position: relative; }
+.console {
+  height: min(60vh, 640px);
+  min-height: 260px;
+  padding: 12px 14px;
+  overflow-y: auto;
+  background: #070707;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font: 12.5px/1.55 var(--mono);
+}
+.console > div { min-height: 1.55em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.console .is-own { color: var(--accent); }
+.console-end { position: absolute; right: 18px; bottom: 14px; }
+.command { display: flex; flex-wrap: wrap; gap: 8px; }
+.command input { flex: 1; width: auto; min-width: 0; }
+.command p { flex-basis: 100%; }
+
+/* ---------- Configs ---------- */
+
+.configs { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.config-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 12px 22px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.config-path span { display: inline-flex; align-items: center; gap: 4px; }
+.config-path a { color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
+.config-path a:hover, .config-path > :last-child:is(a), .config-path > :last-child a { color: var(--text); }
+.config-files { max-height: 62vh; margin: 0; padding: 8px 10px; overflow-y: auto; list-style: none; }
+.config-files a { display: flex; align-items: center; gap: 9px; padding: 7px 12px; border-radius: 8px; font-size: 13.5px; text-decoration: none; }
+.config-files a:hover { background: var(--hover); }
+.config-files a[aria-current] { background: var(--active); font-weight: 500; }
+.config-files svg { flex: none; color: var(--muted); }
+.config-files span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.config-files small { flex: none; color: var(--faint); }
+.config-text { height: min(60vh, 680px); min-height: 280px; font-size: 13px; line-height: 1.55; tab-size: 2; overflow: auto; }
+.config-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.config-line { margin-right: auto; }
+
+.source-list li { padding: 0; }
+.source-list button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; border: 0; background: none; cursor: pointer; text-align: left; }
+.source-list button:hover:not(:disabled) { background: var(--hover); }
+.source-list button:disabled { cursor: default; color: var(--muted); }
+.source-list button > :first-child { flex: 1; }
+
+.diff { max-height: 46vh; overflow: auto; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.diff-line { display: grid; grid-template-columns: 44px 14px minmax(0, 1fr); padding: 1px 12px 1px 0; }
+.diff-line > :last-child { white-space: pre-wrap; overflow-wrap: anywhere; }
+.diff-number { padding-right: 10px; color: var(--faint); text-align: right; user-select: none; }
+.diff .is-added { background: rgba(74, 222, 128, 0.1); }
+.diff .is-removed { background: rgba(248, 113, 113, 0.1); }
+.diff .is-added .diff-sign { color: var(--success); }
+.diff .is-removed .diff-sign { color: var(--danger); }
+.diff-gap { padding: 2px 12px 2px 44px; color: var(--faint); background: rgba(255, 255, 255, 0.02); }
+
+@media (max-width: 1000px) {
+  .configs { grid-template-columns: minmax(0, 1fr); }
+  .config-files { max-height: 34vh; }
+}

@@ -15,6 +15,7 @@ export {
   Cpu,
   FileArchive,
   FileText,
+  Folder,
   GitPullRequest,
   History,
   LayoutDashboard,

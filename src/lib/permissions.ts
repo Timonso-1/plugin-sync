@@ -13,6 +13,8 @@ export const SERVER_ACTIONS = {
   restart: "Neu starten",
   edit: "Einstellungen ändern",
   software: "Paper und Velocity verwalten",
+  configs: "Configs ansehen und ändern",
+  console: "Konsole nutzen (darf damit alles)",
 } as const;
 
 export const GLOBAL_ACTIONS = {
