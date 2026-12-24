@@ -1,0 +1,82 @@
+"use client";
+
+import { addPlugin, editPlugin, savePluginServers } from "@/app/actions";
+import { ServerChips, Toggle } from "@/components/fields";
+import { FormDialog } from "@/components/form-dialog";
+import { Pencil, Plus, Server } from "@/components/icons";
+import type { PluginRow } from "@/lib/db";
+import PluginFields from "./plugin-fields";
+
+type ServerOption = { id: number; name: string };
+
+export function AddPluginDialog({ servers }: { servers: ServerOption[] }) {
+  return (
+    <FormDialog
+      trigger={
+        <>
+          <Plus size={15} /> Plugin hinzufügen
+        </>
+      }
+      triggerVariant="primary"
+      triggerSize="md"
+      title="Plugin hinzufügen"
+      description="PluginSync prüft die Quelle regelmäßig und verteilt neue Versionen."
+      action={addPlugin}
+      submitLabel="Hinzufügen"
+    >
+      <PluginFields />
+      {servers.length > 0 && (
+        <div className="field">
+          <span>Server</span>
+          <ServerChips servers={servers} checked={() => true} />
+        </div>
+      )}
+      <Toggle name="auto_update" checked>
+        Auto-Update aktiv
+      </Toggle>
+    </FormDialog>
+  );
+}
+
+export function EditPluginDialog({ plugin }: { plugin: PluginRow }) {
+  return (
+    <FormDialog
+      trigger={
+        <>
+          <Pencil size={13} /> Quelle
+        </>
+      }
+      triggerVariant="ghost"
+      title={`Quelle von ${plugin.name ?? plugin.ref}`}
+      action={editPlugin.bind(null, plugin.id)}
+    >
+      <PluginFields values={plugin} />
+    </FormDialog>
+  );
+}
+
+export function AssignServersDialog({
+  plugin,
+  servers,
+  assigned,
+}: {
+  plugin: PluginRow;
+  servers: ServerOption[];
+  assigned: number[];
+}) {
+  return (
+    <FormDialog
+      trigger={
+        <>
+          <Server size={13} /> Server
+        </>
+      }
+      triggerVariant="ghost"
+      title={`Server für ${plugin.name ?? plugin.ref}`}
+      description="Updates gehen nur an diese Server. Abwählen entfernt das Plugin dort nicht."
+      action={savePluginServers.bind(null, plugin.id)}
+    >
+      <ServerChips servers={servers} checked={(id) => assigned.includes(id)} />
+    </FormDialog>
+  );
+}

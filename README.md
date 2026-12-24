@@ -17,6 +17,7 @@ Dateinamens.
   Erkennung von Modrinth-Plugins
 - **Aufgaben**: alles, was im Hintergrund läuft, mit Log
 - **Verlauf**: jede Aktion pro Server und Plugin, mit Filter
+- **Protokoll**: wer sich angemeldet und was ausgelöst hat, auch abgelehnte Anmeldungen, 180 Tage lang
 - **Benachrichtigung**: Updates und neue Fehler optional per Discord-Webhook
 - **Module**, einzeln abschaltbar: [Server-Updater](#modul-server-updater) und [PR-Testserver](#modul-pr-testserver)
 - **Login**: GitHub oder Discord, nur Accounts aus `ALLOWED_USERS`
@@ -24,7 +25,8 @@ Dateinamens.
 ## Voraussetzungen
 
 - Node.js 22 oder neuer
-- MySQL 8 oder MariaDB 10.6+ (Tabellen werden beim ersten Zugriff automatisch angelegt)
+- MySQL 8 oder MariaDB 10.6+ (Tabellen werden beim ersten Zugriff automatisch angelegt). Meldet MySQL 8 lokal einen
+  Fehler zu `caching_sha2_password`, häng `?allowPublicKeyRetrieval=true` an `DATABASE_URL`.
 - Pelican **Client**-API-Key (Konto -> API-Schlüssel), kein Application-Key. Das Konto braucht auf den Servern
   Rechte zum Lesen, Erstellen, Ändern und Löschen von Dateien sowie zum Neustarten.
 
@@ -140,6 +142,14 @@ Grenzen und Schutz:
 - Der Code aus dem PR läuft auf deinem Node und erreicht dessen Netzwerk. Gib deshalb nur Accounts frei, denen du
   vertraust.
 - Ist das Modul aus, entstehen keine neuen Server. Bestehende werden weiter aufgeräumt.
+
+## Sicherheit
+
+- Ein Upload wird erst gelesen, wenn die Anmeldung geprüft ist. Höchstens 200 MB pro Deploy.
+- Eine Sitzung endet nach 7 Tagen ohne Nutzung. Wer aus `ALLOWED_USERS` fliegt, ist nach dem Neustart sofort draußen.
+- Eine Content Security Policy sperrt fremde Skripte, das Panel lässt sich nicht in andere Seiten einbetten.
+- Fehlende oder unsichere Umgebungsvariablen stehen beim Start im Log und unter Einstellungen, ohne ihre Werte.
+- Alle freigegebenen Accounts haben dieselben Rechte.
 
 ## Tests
 

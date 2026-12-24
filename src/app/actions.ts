@@ -1,15 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { audit } from "@/lib/audit";
 import * as store from "@/lib/db";
-import { deployToServers, removeFromServers, rollback, type JarPackage, type ServerResult } from "@/lib/deploy";
+import { removeFromServers, rollback, type ServerResult } from "@/lib/deploy";
 import { adopt, findSuggestions } from "@/lib/detect";
 import { readInstalled } from "@/lib/inventory";
-import { readPluginMeta } from "@/lib/jar";
-import { power } from "@/lib/pelican";
+import { listPelicanServers, power } from "@/lib/pelican";
 import { requireUser } from "@/lib/session";
 import { enqueueUpdateCheck } from "@/lib/updater";
-import { errorMessage, parseAddress, parseSourceRef, parseTime, safeJarName } from "@/lib/util";
+import { errorMessage, parseAddress, parseSourceRef, parseTime } from "@/lib/util";
 
 export type FormState = { error?: string; ok?: string } | null;
 export type DeployState = { error?: string; results?: ServerResult[] } | null;
@@ -30,43 +30,16 @@ function refreshAll() {
   revalidatePath("/", "layout");
 }
 
-// --- Deploy ---
-
-export async function deployUpload(_previous: DeployState, form: FormData): Promise<DeployState> {
-  await requireUser();
-
-  const files = form.getAll("jars").filter((entry): entry is File => entry instanceof File && entry.size > 0);
-  const serverIds = ids(form, "servers");
-  if (!files.length) return { error: "Keine JAR ausgewählt." };
-  if (!serverIds.length) return { error: "Kein Server ausgewählt." };
-
-  const jars: JarPackage[] = [];
-  for (const file of files) {
-    const fileName = safeJarName(file.name);
-    if (!fileName) return { error: `${file.name}: kein gültiger JAR-Dateiname.` };
-    const data = Buffer.from(await file.arrayBuffer());
-    const meta = await readPluginMeta(data);
-    if (!meta) return { error: `${file.name}: keine plugin.yml, paper-plugin.yml oder velocity-plugin.json gefunden.` };
-    if (jars.some((jar) => jar.meta.name.toLowerCase() === meta.name.toLowerCase())) {
-      return { error: `Plugin "${meta.name}" ist mehrfach ausgewählt.` };
-    }
-    if (jars.some((jar) => jar.fileName === fileName)) return { error: `Dateiname "${fileName}" ist doppelt.` };
-    jars.push({ meta, fileName, data });
-  }
-
-  const servers = (await store.listServers()).filter((server) => serverIds.includes(server.id));
-  const results = await deployToServers(servers, jars, { restart: form.get("restart") === "on", trigger: "manual" });
-
-  refreshAll();
-  return { results };
-}
+// --- Verlauf und Bestand ---
 
 export async function rollbackBackup(backupId: number, _previous: FormState): Promise<FormState> {
-  await requireUser();
+  const user = await requireUser();
   try {
     const backup = await store.getBackup(backupId);
     const server = backup && (await store.getServer(backup.server_id));
-    const result = await rollback(backupId, Boolean(server?.auto_restart));
+    if (!backup || !server) return { error: "Dieses Backup gibt es nicht mehr." };
+    await audit(user, "deploy.rollback", `${backup.plugin_name} auf ${server.name} auf ${backup.version ?? "unbekannte Version"}`);
+    const result = await rollback(backupId, Boolean(server.auto_restart));
     refreshAll();
     const [outcome] = result.outcomes;
     if (outcome.status === "error") return { error: outcome.message };
@@ -79,10 +52,11 @@ export async function rollbackBackup(backupId: number, _previous: FormState): Pr
 
 /** Entfernt ein Plugin von den ausgewählten Servern. Die JAR bleibt als Backup erhalten. */
 export async function removeInstalled(pluginName: string, _previous: FormState, form: FormData): Promise<FormState> {
-  await requireUser();
+  const user = await requireUser();
   const wanted = ids(form, "servers");
   const servers = (await store.listServers()).filter((server) => wanted.includes(server.id));
   if (!servers.length) return { error: "Kein Server ausgewählt." };
+  await audit(user, "deploy.remove", `${pluginName} von ${servers.map((server) => server.name).join(", ")}`);
   const results = await removeFromServers(servers, pluginName);
   refreshAll();
   const errors = results.flatMap((result) => [
@@ -95,7 +69,7 @@ export async function removeInstalled(pluginName: string, _previous: FormState, 
 
 /** Übernimmt auf Modrinth erkannte Plugins. Ermittelt sie neu, statt Angaben aus dem Browser zu vertrauen. */
 export async function adoptDetected(keys: string[], _previous: FormState): Promise<FormState> {
-  await requireUser();
+  const user = await requireUser();
   try {
     const servers = await store.listServers();
     const installed = await Promise.all(
@@ -105,6 +79,7 @@ export async function adoptDetected(keys: string[], _previous: FormState): Promi
       keys.includes(`${entry.projectId}:${entry.loader}`),
     );
     if (!suggestions.length) return { error: "Nichts zu übernehmen, bitte Seite neu laden." };
+    await audit(user, "plugin.add", suggestions.map((entry) => entry.title).join(", "));
     await adopt(suggestions);
     refreshAll();
     return { ok: `${suggestions.length} übernommen, Auto-Update ist noch aus.` };
@@ -121,7 +96,7 @@ function pluginDir(form: FormData): string | null {
 }
 
 export async function addServer(_previous: FormState, form: FormData): Promise<FormState> {
-  await requireUser();
+  const user = await requireUser();
   const name = text(form, "name");
   const pelicanId = text(form, "pelican_id");
   if (!name || !pelicanId) return { error: "Name und Pelican-ID sind Pflicht." };
@@ -131,19 +106,32 @@ export async function addServer(_previous: FormState, form: FormData): Promise<F
   if ((await store.listServers()).some((server) => server.pelican_id === pelicanId)) {
     return { error: "Dieser Server ist bereits angelegt." };
   }
+  await audit(user, "server.add", name);
   await store.addServer(name, pelicanId, directory);
   refreshAll();
   return { ok: `${name} hinzugefügt.` };
 }
 
-export async function importServer(name: string, pelicanId: string) {
-  await requireUser();
-  await store.addServer(name, pelicanId, "/plugins");
-  refreshAll();
+/** Name und ID kommen erneut aus Pelican, nicht aus dem Browser. */
+export async function importServer(pelicanId: string, _previous: FormState): Promise<FormState> {
+  const user = await requireUser();
+  try {
+    const server = (await listPelicanServers()).find((entry) => entry.identifier === pelicanId);
+    if (!server) return { error: "Diesen Server gibt es in Pelican nicht mehr." };
+    if ((await store.listServers()).some((entry) => entry.pelican_id === pelicanId)) {
+      return { error: "Dieser Server ist bereits angelegt." };
+    }
+    await audit(user, "server.add", server.name);
+    await store.addServer(server.name, pelicanId, "/plugins");
+    refreshAll();
+    return { ok: `${server.name} übernommen.` };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
 }
 
 export async function editServer(id: number, _previous: FormState, form: FormData): Promise<FormState> {
-  await requireUser();
+  const user = await requireUser();
   const name = text(form, "name");
   const directory = pluginDir(form);
   if (!name) return { error: "Der Name fehlt." };
@@ -155,6 +143,7 @@ export async function editServer(id: number, _previous: FormState, form: FormDat
   if (start !== null && start === end) return { error: "Beginn und Ende des Wartungsfensters sind gleich." };
   const ping = text(form, "ping_address");
   if (ping && !parseAddress(ping)) return { error: "Adresse für die Spielerabfrage als host:port angeben." };
+  await audit(user, "server.edit", name);
   await store.updateServer(id, {
     name,
     plugin_dir: directory,
@@ -171,10 +160,11 @@ export async function editServer(id: number, _previous: FormState, form: FormDat
 }
 
 export async function restartServer(id: number, _previous: FormState): Promise<FormState> {
-  await requireUser();
+  const user = await requireUser();
   try {
     const server = await store.getServer(id);
     if (!server) return { error: "Server nicht gefunden." };
+    await audit(user, "server.restart", server.name);
     await power(server.pelican_id, "restart");
     refreshAll();
     return { ok: "Neustart ausgelöst." };
@@ -183,13 +173,21 @@ export async function restartServer(id: number, _previous: FormState): Promise<F
   }
 }
 
-export async function removeServer(id: number) {
-  await requireUser();
+export async function removeServer(id: number, _previous: FormState): Promise<FormState> {
+  const user = await requireUser();
+  const server = await store.getServer(id);
+  if (!server) return { error: "Server nicht gefunden." };
+  await audit(user, "server.remove", server.name);
   await store.deleteServer(id);
   refreshAll();
+  return { ok: `${server.name} entfernt.` };
 }
 
 // --- Plugins ---
+
+const PLUGIN_GONE = "Plugin nicht gefunden.";
+const pluginLabel = (plugin: store.PluginRow) => plugin.name ?? plugin.ref;
+const findPlugin = async (id: number) => (await store.listPlugins()).find((entry) => entry.id === id);
 
 type PluginInput = Omit<store.NewPlugin, "auto_update">;
 
@@ -224,19 +222,21 @@ function parsePlugin(form: FormData): { plugin: PluginInput } | { error: string 
 }
 
 export async function addPlugin(_previous: FormState, form: FormData): Promise<FormState> {
-  await requireUser();
+  const user = await requireUser();
   const parsed = parsePlugin(form);
   if ("error" in parsed) return parsed;
+  await audit(user, "plugin.add", parsed.plugin.ref);
   await store.addPlugin({ ...parsed.plugin, auto_update: form.get("auto_update") === "on" }, ids(form, "servers"));
   refreshAll();
   return { ok: `${parsed.plugin.ref} hinzugefügt. Die Version erscheint nach der ersten Prüfung.` };
 }
 
 export async function editPlugin(id: number, _previous: FormState, form: FormData): Promise<FormState> {
-  await requireUser();
+  const user = await requireUser();
   const parsed = parsePlugin(form);
   if ("error" in parsed) return parsed;
   try {
+    await audit(user, "plugin.edit", parsed.plugin.ref);
     await store.updatePlugin(id, parsed.plugin);
   } catch (error) {
     return { error: errorMessage(error) };
@@ -247,34 +247,48 @@ export async function editPlugin(id: number, _previous: FormState, form: FormDat
 
 /** Rollt die neueste Version sofort überall aus, ohne Stufen, Wartungsfenster und Auto-Update. */
 export async function updatePluginNow(id: number, _previous: FormState): Promise<FormState> {
-  await requireUser();
-  const plugin = (await store.listPlugins()).find((entry) => entry.id === id);
-  if (!plugin) return { error: "Plugin nicht gefunden." };
-  const created = await enqueueUpdateCheck({ pluginIds: [id], force: true }, `${plugin.name ?? plugin.ref} aktualisieren`);
+  const user = await requireUser();
+  const plugin = await findPlugin(id);
+  if (!plugin) return { error: PLUGIN_GONE };
+  await audit(user, "plugin.update", pluginLabel(plugin));
+  const created = await enqueueUpdateCheck({ pluginIds: [id], force: true }, `${pluginLabel(plugin)} aktualisieren`);
   refreshAll();
   return { ok: created ? "Läuft, Details unter Aufgaben." : "Ist schon eingeplant." };
 }
 
-export async function savePluginServers(id: number, form: FormData) {
-  await requireUser();
+export async function savePluginServers(id: number, _previous: FormState, form: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const plugin = await findPlugin(id);
+  if (!plugin) return { error: PLUGIN_GONE };
+  await audit(user, "plugin.edit", `${pluginLabel(plugin)}, Server geändert`);
   await store.setPluginServers(id, ids(form, "servers"));
   refreshAll();
+  return { ok: "Server gespeichert." };
 }
 
-export async function toggleAutoUpdate(id: number, enabled: boolean) {
-  await requireUser();
+export async function toggleAutoUpdate(id: number, enabled: boolean, _previous: FormState): Promise<FormState> {
+  const user = await requireUser();
+  const plugin = await findPlugin(id);
+  if (!plugin) return { error: PLUGIN_GONE };
+  await audit(user, "plugin.edit", `${pluginLabel(plugin)}, Auto-Update ${enabled ? "an" : "aus"}`);
   await store.setAutoUpdate(id, enabled);
   refreshAll();
+  return { ok: `Auto-Update für ${pluginLabel(plugin)} ist ${enabled ? "an" : "aus"}.` };
 }
 
-export async function removePlugin(id: number) {
-  await requireUser();
+export async function removePlugin(id: number, _previous: FormState): Promise<FormState> {
+  const user = await requireUser();
+  const plugin = await findPlugin(id);
+  if (!plugin) return { error: PLUGIN_GONE };
+  await audit(user, "plugin.remove", pluginLabel(plugin));
   await store.deletePlugin(id);
   refreshAll();
+  return { ok: `${pluginLabel(plugin)} entfernt.` };
 }
 
 export async function checkUpdates(_previous: FormState): Promise<FormState> {
-  await requireUser();
+  const user = await requireUser();
+  await audit(user, "plugin.update", "Alle Plugins");
   const created = await enqueueUpdateCheck();
   refreshAll();
   return { ok: created ? "Check läuft, Details unter Aufgaben." : "Ein Check ist schon eingeplant." };

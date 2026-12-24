@@ -1,17 +1,15 @@
 import { FileText, Puzzle, RefreshCw, Trash2 } from "@/components/icons";
-import { removePlugin, savePluginServers, toggleAutoUpdate, updatePluginNow } from "@/app/actions";
+import { checkUpdates, removePlugin, toggleAutoUpdate, updatePluginNow } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { SubmitButton } from "@/components/submit-button";
+import { InfoDialog } from "@/components/info-dialog";
 import { Badge, Card, Empty, PageHeader } from "@/components/ui";
 import { listAssignments, listPlugins, listServers, type AssignmentRow, type PluginRow, type PluginSource, type ServerRow } from "@/lib/db";
 import { planRollout, type Decision } from "@/lib/rollout";
 import { hasActiveJobs } from "@/lib/jobs";
 import { requireUser } from "@/lib/session";
 import { formatRelative } from "@/lib/util";
-import AddPluginForm from "./add-plugin-form";
-import EditPluginForm from "./edit-plugin-form";
-import UpdateButton from "./update-button";
+import { AddPluginDialog, AssignServersDialog, EditPluginDialog } from "./plugin-dialogs";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Plugins" };
@@ -24,6 +22,7 @@ export default async function PluginsPage() {
     listAssignments(),
     hasActiveJobs(),
   ]);
+  const options = servers.map(({ id, name }) => ({ id, name }));
 
   return (
     <>
@@ -31,14 +30,23 @@ export default async function PluginsPage() {
       <PageHeader
         title="Plugins"
         subtitle="Quellen für den automatischen Update-Check"
-        aside={<UpdateButton disabled={plugins.length === 0} />}
+        aside={
+          <>
+            {plugins.length > 0 && (
+              <ActionButton action={checkUpdates} variant="secondary" size="md">
+                <RefreshCw size={15} /> Auf Updates prüfen
+              </ActionButton>
+            )}
+            <AddPluginDialog servers={options} />
+          </>
+        }
       />
 
-      <div className="grid-main">
+      <div className="stack page-body">
         <Card title="Überwachte Plugins" subtitle={`${plugins.length} eingetragen`} flush>
           {plugins.length === 0 ? (
             <Empty icon={<Puzzle size={20} />} title="Noch keine Plugins">
-              Lege dein erstes Plugin über das Formular an.
+              Füge oben rechts dein erstes Plugin hinzu.
             </Empty>
           ) : (
             <ul className="list">
@@ -53,10 +61,6 @@ export default async function PluginsPage() {
             </ul>
           )}
         </Card>
-
-        <div className="stack">
-          <AddPluginForm servers={servers.map(({ id, name }) => ({ id, name }))} />
-        </div>
       </div>
     </>
   );
@@ -139,73 +143,69 @@ function PluginItem({
         <p className="muted small plugin-hint">Keinem Server zugewiesen, wird nur geprüft.</p>
       )}
 
-      {plugin.latest_changelog && (
-        <details className="edit">
-          <summary>
-            <FileText size={13} /> Änderungen in {plugin.latest_version}
-          </summary>
-          <div className="edit-body">
-            <pre className="changelog">{plugin.latest_changelog}</pre>
-            {plugin.latest_url && (
-              <a href={plugin.latest_url} target="_blank" rel="noreferrer" className="small">
-                Auf der Projektseite öffnen
-              </a>
-            )}
-          </div>
-        </details>
-      )}
-
       <div className="plugin-actions">
-        {/* key erzwingt neue Vorgabewerte, wenn sich die Zuordnung ändert */}
-        <form
-          key={assignments.map((entry) => entry.server_id).join()}
-          action={savePluginServers.bind(null, plugin.id)}
-          className="chip-form"
-        >
-          {servers.map((server) => (
-            <label key={server.id} className="chip">
-              <input type="checkbox" name="servers" value={server.id} defaultChecked={byServer.has(server.id)} />
-              <span>{server.name}</span>
-            </label>
-          ))}
+        <div className="row-actions">
           {servers.length > 0 && (
-            <SubmitButton variant="ghost" size="sm" pendingLabel="Speichere">
-              Speichern
-            </SubmitButton>
+            <AssignServersDialog
+              plugin={plugin}
+              servers={servers.map(({ id, name }) => ({ id, name }))}
+              assigned={[...byServer.keys()]}
+            />
           )}
-        </form>
+          <EditPluginDialog plugin={plugin} />
+          {plugin.latest_changelog && (
+            <InfoDialog
+              title={`Änderungen in ${plugin.latest_version}`}
+              trigger={
+                <>
+                  <FileText size={13} /> Änderungen
+                </>
+              }
+            >
+              <pre className="changelog">{plugin.latest_changelog}</pre>
+              {plugin.latest_url && (
+                <a href={plugin.latest_url} target="_blank" rel="noreferrer" className="small">
+                  Auf der Projektseite öffnen
+                </a>
+              )}
+            </InfoDialog>
+          )}
+        </div>
 
         <div className="row-actions">
+          <ActionButton action={toggleAutoUpdate.bind(null, plugin.id, !plugin.auto_update)} variant="secondary">
+            <span className={`dot${plugin.auto_update ? " dot-on" : ""}`} />
+            Auto-Update {plugin.auto_update ? "an" : "aus"}
+          </ActionButton>
           {assignments.length > 0 && (
             <ActionButton
               action={updatePluginNow.bind(null, plugin.id)}
               variant="secondary"
               pendingLabel="Aktualisiere..."
-              title="Neueste Version sofort auf alle zugewiesenen Server verteilen, ohne Testserver und Wartungsfenster"
+              confirm={{
+                title: `${name} jetzt aktualisieren?`,
+                text: `Die neueste Version geht sofort an ${assignments.length === 1 ? "einen Server" : `alle ${assignments.length} Server`}, ohne Testserver zuerst und ohne Wartungsfenster. Laufende Server starten neu, sofern das dort eingeschaltet ist.`,
+                label: "Aktualisieren",
+              }}
             >
               <RefreshCw size={13} /> Aktualisieren
             </ActionButton>
           )}
-          <form action={toggleAutoUpdate.bind(null, plugin.id, !plugin.auto_update)}>
-            <SubmitButton variant="secondary" size="sm">
-              <span className={`dot${plugin.auto_update ? " dot-on" : ""}`} />
-              Auto-Update {plugin.auto_update ? "an" : "aus"}
-            </SubmitButton>
-          </form>
-          <form action={removePlugin.bind(null, plugin.id)}>
-            <SubmitButton
-              variant="ghost"
-              size="sm"
-              title={`${name} entfernen`}
-              confirm={`${name} aus PluginSync entfernen? Auf den Servern bleibt das Plugin installiert.`}
-            >
-              <Trash2 size={14} />
-            </SubmitButton>
-          </form>
+          <ActionButton
+            action={removePlugin.bind(null, plugin.id)}
+            variant="ghost"
+            title={`${name} entfernen`}
+            confirm={{
+              title: `${name} aus PluginSync entfernen?`,
+              text: "Es wird nicht mehr aktualisiert. Auf den Servern bleibt das Plugin installiert.",
+              label: "Entfernen",
+              danger: true,
+            }}
+          >
+            <Trash2 size={14} />
+          </ActionButton>
         </div>
       </div>
-
-      <EditPluginForm plugin={plugin} />
     </li>
   );
 }

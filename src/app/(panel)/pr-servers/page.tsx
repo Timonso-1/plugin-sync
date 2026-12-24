@@ -70,7 +70,12 @@ export default async function PrServersPage() {
                         action={deletePrServer.bind(null, row.id)}
                         variant="ghost"
                         title="Testserver löschen"
-                        confirm={`Testserver von ${row.repo}#${row.pr_number} mit allen Daten löschen?`}
+                        confirm={{
+                          title: "Testserver löschen?",
+                          text: `Der Server zu ${row.repo}#${row.pr_number} wird mit Welt, Dateien und Datenbank gelöscht.`,
+                          label: "Löschen",
+                          danger: true,
+                        }}
                       >
                         <Trash2 size={14} />
                       </ActionButton>

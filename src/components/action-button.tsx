@@ -1,36 +1,31 @@
 "use client";
 
-import { useActionState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { FormState } from "@/app/actions";
+import type { Confirm } from "./confirm-dialog";
 import { SubmitButton } from "./submit-button";
+import { useResultToast } from "./toast";
 
-/** Button für eine einzelne Server Action, zeigt deren Ergebnis direkt daneben an. */
+/** Button für eine einzelne Server Action. Das Ergebnis erscheint als Meldung. */
 export function ActionButton({
   action,
   children,
+  size = "sm",
   ...button
 }: {
   action: (previous: FormState) => Promise<FormState>;
   children: ReactNode;
   variant?: "primary" | "secondary" | "ghost";
+  size?: "sm" | "md";
   pendingLabel?: string;
-  confirm?: string;
+  confirm?: Confirm;
+  /** Pflicht, wenn der Button nur ein Icon zeigt. */
   title?: string;
 }) {
-  const [state, submit] = useActionState<FormState>(action, null);
+  const show = useResultToast();
   return (
-    <form action={submit} className="action-button">
-      {state?.error && (
-        <span role="alert" className="text-danger small">
-          {state.error}
-        </span>
-      )}
-      {state?.ok && (
-        <span role="status" className="muted small">
-          {state.ok}
-        </span>
-      )}
-      <SubmitButton size="sm" {...button}>
+    <form action={async () => show(await action(null))}>
+      <SubmitButton size={size === "sm" ? "sm" : undefined} {...button}>
         {children}
       </SubmitButton>
     </form>

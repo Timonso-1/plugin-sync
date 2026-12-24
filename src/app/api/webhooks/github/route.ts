@@ -1,9 +1,13 @@
 import { listPlugins } from "@/lib/db";
+import { readLimited } from "@/lib/request";
 import { enqueueUpdateCheck } from "@/lib/updater";
 import { verifyGithubSignature } from "@/lib/webhook";
 import { handlePrEvent } from "@/modules/pr-server/webhook";
 
 export const dynamic = "force-dynamic";
+
+/** Release- und PR-Ereignisse sind weit kleiner. Ohne Grenze könnte jeder den Speicher füllen. */
+const MAX_BODY_BYTES = 5 * 1024 * 1024;
 
 interface ReleaseEvent {
   action?: string;
@@ -15,7 +19,8 @@ export async function POST(request: Request) {
   const secret = process.env.GITHUB_WEBHOOK_SECRET;
   if (!secret) return Response.json({ error: "Webhook ist nicht eingerichtet" }, { status: 404 });
 
-  const body = await request.text();
+  const body = await readLimited(request, MAX_BODY_BYTES);
+  if (body === null) return Response.json({ error: "Anfrage zu groß" }, { status: 413 });
   if (!verifyGithubSignature(body, request.headers.get("x-hub-signature-256"), secret)) {
     return Response.json({ error: "Ungültige Signatur" }, { status: 401 });
   }

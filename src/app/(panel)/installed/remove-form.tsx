@@ -1,36 +1,28 @@
 "use client";
 
+import { removeInstalled } from "@/app/actions";
+import { ServerChips } from "@/components/fields";
+import { FormDialog } from "@/components/form-dialog";
 import { Trash2 } from "@/components/icons";
-import { useActionState } from "react";
-import { removeInstalled, type FormState } from "@/app/actions";
-import { SubmitButton } from "@/components/submit-button";
 
 export default function RemoveForm({ plugin, servers }: { plugin: string; servers: { id: number; name: string }[] }) {
-  const [state, action] = useActionState<FormState, FormData>(removeInstalled.bind(null, plugin), null);
-
   return (
-    <details className="edit remove">
-      <summary title={`${plugin} entfernen`}>
-        <Trash2 size={14} />
-        <span className="sr-only">{plugin} entfernen</span>
-      </summary>
-      <form action={action} className="chip-form">
-        {servers.map((server) => (
-          <label key={server.id} className="chip">
-            <input type="checkbox" name="servers" value={server.id} />
-            <span>{server.name}</span>
-          </label>
-        ))}
-        <SubmitButton
-          size="sm"
-          variant="danger"
-          pendingLabel="Entferne..."
-          confirm={`${plugin} von den ausgewählten Servern entfernen? Laufende Server starten neu, sofern das dort eingeschaltet ist. Plugins, die ${plugin} brauchen, laden danach nicht mehr.`}
-        >
-          Entfernen
-        </SubmitButton>
-        {state && <span className={state.error ? "text-danger small" : "muted small"}>{state.error ?? state.ok}</span>}
-      </form>
-    </details>
+    <FormDialog
+      trigger={<Trash2 size={14} />}
+      triggerVariant="ghost"
+      triggerTitle={`${plugin} entfernen`}
+      title={`${plugin} entfernen`}
+      description={`Laufende Server starten neu, sofern das dort eingeschaltet ist. Plugins, die ${plugin} brauchen, laden danach nicht mehr.`}
+      action={removeInstalled.bind(null, plugin)}
+      submitLabel="Entfernen"
+      pendingLabel="Entferne..."
+      danger
+    >
+      <div className="field">
+        <span>Von welchen Servern?</span>
+        <ServerChips servers={servers} checked={() => servers.length === 1} />
+        <small>Die JAR bleibt als Backup erhalten und lässt sich unter Verlauf zurückholen.</small>
+      </div>
+    </FormDialog>
   );
 }

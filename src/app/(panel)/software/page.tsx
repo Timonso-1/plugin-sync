@@ -92,20 +92,26 @@ export default async function SoftwarePage() {
                       {row && <span className="list-meta">geprüft {formatRelative(row.checked_at)}</span>}
                     </div>
                     {row?.last_error && <p className="text-danger small plugin-error">{row.last_error}</p>}
-                    {row && !row.pending && (
-                      <UpdateForm
+                    <div className="plugin-actions">
+                      {row && !row.pending ? (
+                        <UpdateForm
+                          key={row.version}
+                          serverId={server.id}
+                          serverName={server.name}
+                          current={row.version}
+                          versions={versions.get(row.project) ?? []}
+                        />
+                      ) : (
+                        <span />
+                      )}
+                      <SoftwareForm
                         serverId={server.id}
                         serverName={server.name}
-                        current={row.version}
-                        versions={versions.get(row.project) ?? []}
+                        project={row?.project ?? ""}
+                        jarName={row?.jar_name ?? "server.jar"}
+                        autoUpdate={Boolean(row?.auto_update)}
                       />
-                    )}
-                    <SoftwareForm
-                      serverId={server.id}
-                      project={row?.project ?? ""}
-                      jarName={row?.jar_name ?? "server.jar"}
-                      autoUpdate={Boolean(row?.auto_update)}
-                    />
+                    </div>
                   </li>
                 );
               })}

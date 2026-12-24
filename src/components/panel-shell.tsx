@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { findNav, NAV } from "./nav";
+import { ToastProvider } from "./toast";
 
 export interface ShellUser {
   name: string;
@@ -89,7 +90,7 @@ export function PanelShell({
             const closed = closedGroups.has(group.label);
             return (
               <div key={group.label} className="nav-group">
-                <button type="button" className="nav-group-label" onClick={() => toggleGroup(group.label)}>
+                <button type="button" className="nav-group-label" aria-expanded={!closed} onClick={() => toggleGroup(group.label)}>
                   {group.label}
                   <ChevronDown size={14} className={closed ? "rotate" : undefined} />
                 </button>
@@ -103,6 +104,7 @@ export function PanelShell({
                         href={item.href}
                         className={`nav-item${isActive ? " is-active" : ""}`}
                         title={item.label}
+                        aria-current={isActive ? "page" : undefined}
                       >
                         <Icon size={16} />
                         <span>{item.label}</span>
@@ -131,7 +133,9 @@ export function PanelShell({
             <span>{active?.item.label ?? "Seite"}</span>
           </nav>
         </header>
-        <main className="content">{children}</main>
+        <main className="content">
+          <ToastProvider>{children}</ToastProvider>
+        </main>
       </div>
     </div>
   );
@@ -160,7 +164,7 @@ function UserMenu({ user, signOutAction }: { user: ShellUser; signOutAction: () 
           </button>
         </form>
       )}
-      <button type="button" className="user-trigger" onClick={() => setOpen((value) => !value)}>
+      <button type="button" className="user-trigger" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <Avatar user={user} />
         <span className="user-text">
           <strong>{user.name}</strong>

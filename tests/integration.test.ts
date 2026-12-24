@@ -1,6 +1,7 @@
 import mysql from "mysql2/promise";
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { audit, countAudit, listAudit, pruneAudit } from "@/lib/audit";
 import * as db from "@/lib/db";
 import { BACKUP_DIR, deployToServers, removeFromServers, rollback, type JarPackage } from "@/lib/deploy";
 import { readInstalled } from "@/lib/inventory";
@@ -18,7 +19,7 @@ import { makeJar } from "./helpers/jar";
 // Braucht eine leere MySQL- oder MariaDB-Datenbank. Die Tabellen darin werden gelöscht!
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
-const TABLES = ["pr_servers", "server_software", "job_logs", "jobs", "start_checks", "settings", "jar_cache", "backups", "deployments", "plugin_servers", "plugins", "servers"];
+const TABLES = ["audit_log", "pr_servers", "server_software", "job_logs", "jobs", "start_checks", "settings", "jar_cache", "backups", "deployments", "plugin_servers", "plugins", "servers"];
 
 /** Schema der ersten Version, damit die Migration bestehender Installationen mitgetestet wird. */
 const LEGACY = [
@@ -132,6 +133,19 @@ describe.skipIf(!databaseUrl)("Deploy, Rollback und Updates", () => {
       pelican.put(`srv${id}`, "/plugins/Demo-1.0.jar", await makeJar("Demo", "1.0"));
       await db.addServer(`Test${id}`, `srv${id}`, "/plugins");
     }
+  });
+
+  it("protokolliert, wer was ausgelöst hat, und löscht alte Einträge", async () => {
+    await audit({ id: "github:1", name: "Timonso" }, "server.restart", "Test1");
+    await audit({}, "deploy.upload", "x".repeat(900));
+    const [upload, restart] = await listAudit(2, 0);
+    expect(restart).toMatchObject({ actor: "github:1", actor_name: "Timonso", action: "server.restart", target: "Test1" });
+    expect(upload.target).toHaveLength(500);
+
+    const before = await countAudit();
+    await raw.query("UPDATE audit_log SET created_at = UTC_TIMESTAMP() - INTERVAL 181 DAY WHERE id = ?", [restart.id]);
+    await pruneAudit();
+    expect(await countAudit()).toBe(before - 1);
   });
 
   it("ergänzt fehlende Spalten in einer bestehenden Datenbank", async () => {

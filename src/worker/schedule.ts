@@ -1,5 +1,6 @@
 import { getServer, listStartChecks } from "../lib/db";
 import { enqueueStartCheck } from "../lib/deploy";
+import { pruneAudit } from "../lib/audit";
 import { enqueue, pruneJobs } from "../lib/jobs";
 import { enqueueUpdateCheck } from "../lib/updater";
 import { getModuleConfig } from "../modules/config";
@@ -45,4 +46,5 @@ export const schedules: Schedule[] = [
   { name: "software-check", everyMs: () => 60 * MINUTE, firstMs: 2 * MINUTE, run: softwareCheck },
   { name: "pr-cleanup", everyMs: () => 10 * MINUTE, firstMs: MINUTE, run: prCleanup },
   { name: "prune-jobs", everyMs: () => 24 * 60 * MINUTE, firstMs: 5 * MINUTE, run: pruneJobs },
+  { name: "prune-audit", everyMs: () => 24 * 60 * MINUTE, firstMs: 6 * MINUTE, run: pruneAudit },
 ];

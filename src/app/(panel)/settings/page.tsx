@@ -1,4 +1,5 @@
-import { PageHeader } from "@/components/ui";
+import { Alert, PageHeader } from "@/components/ui";
+import { envProblems } from "@/lib/env";
 import { requireUser } from "@/lib/session";
 import { getModuleConfig } from "@/modules/config";
 import { formatFiles, formatRepos } from "@/modules/pr-server/form";
@@ -11,11 +12,22 @@ export const metadata = { title: "Einstellungen" };
 export default async function SettingsPage() {
   await requireUser();
   const [pr, updater] = await Promise.all([getModuleConfig("pr-server"), getModuleConfig("server-updater")]);
+  const problems = envProblems();
 
   return (
     <>
       <PageHeader title="Einstellungen" subtitle="Module ein- und ausschalten. Schlüssel und Tokens stehen nur in der Umgebung." />
       <div className="stack page-body settings">
+        {problems.length > 0 && (
+          <Alert tone="danger">
+            <strong>In der Umgebung stimmt etwas nicht</strong>
+            <ul className="alert-list">
+              {problems.map((problem) => (
+                <li key={problem}>{problem}</li>
+              ))}
+            </ul>
+          </Alert>
+        )}
         <UpdaterForm config={updater} />
         <PrServerForm config={pr} repos={formatRepos(pr.repos)} files={formatFiles(pr.files)} />
       </div>

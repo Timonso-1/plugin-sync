@@ -126,6 +126,17 @@ const JOB_SCHEMA = [
     CONSTRAINT start_checks_server_fk FOREIGN KEY (server_id) REFERENCES servers (id) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 
+  // Wer im Panel was ausgelöst hat
+  `CREATE TABLE IF NOT EXISTS audit_log (
+    id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    actor       VARCHAR(191) NOT NULL,
+    actor_name  VARCHAR(191) NOT NULL,
+    action      VARCHAR(48)  NOT NULL,
+    target      VARCHAR(500) NULL,
+    created_at  DATETIME NOT NULL,
+    KEY audit_log_created_at_index (created_at)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
   `CREATE TABLE IF NOT EXISTS settings (
     name   VARCHAR(64) NOT NULL PRIMARY KEY,
     value  MEDIUMTEXT NOT NULL
