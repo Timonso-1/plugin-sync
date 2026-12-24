@@ -927,3 +927,22 @@ a.list-title { text-decoration: none; }
   .table th:first-child, .table td:first-child { padding-left: 16px; }
   .table th:last-child, .table td:last-child { padding-right: 16px; }
 }
+
+/* ---------- Serverseite ---------- */
+
+.meters { display: flex; flex-direction: column; gap: 16px; }
+.meter { display: grid; grid-template-columns: auto 1fr; gap: 7px 12px; font-size: 13.5px; }
+.meter-value { text-align: right; font-variant-numeric: tabular-nums; }
+.meter-value strong { font-weight: 600; }
+.meter-bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--active); overflow: hidden; }
+.meter-bar > span { display: block; height: 100%; border-radius: 3px; transition: width 0.4s; }
+.meter-bar .is-success { background: var(--accent); }
+.meter-bar .is-warning { background: var(--warning); }
+.meter-bar .is-danger { background: var(--danger); }
+
+.facts { margin: 0; font-size: 13.5px; }
+.facts > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.facts > div:first-child { padding-top: 0; }
+.facts > div:last-child { padding-bottom: 0; border-bottom: 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }

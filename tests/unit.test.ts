@@ -6,10 +6,11 @@ import type { InstalledJar } from "@/lib/inventory";
 import { readPluginMeta } from "@/lib/jar";
 import { buildMatrix } from "@/lib/matrix";
 import { buildUpdateEmbeds } from "@/lib/notify";
-import { pingPlayers } from "@/lib/players";
+import { ping } from "@/lib/players";
 import { inWindow, planRollout } from "@/lib/rollout";
 import { concerns, findLoadErrors } from "@/lib/server-log";
-import { mapLimit, parseAddress, parseSourceRef, parseTime, safeJarName } from "@/lib/util";
+import { javaVersion, parseVersionHistory } from "@/lib/server-overview";
+import { formatBytes, formatDuration, mapLimit, parseAddress, parseSourceRef, parseTime, safeJarName } from "@/lib/util";
 import { verifyGithubSignature } from "@/lib/webhook";
 import { makeJar } from "./helpers/jar";
 
@@ -159,8 +160,8 @@ it("verifyGithubSignature akzeptiert nur die passende Signatur", () => {
   expect(verifyGithubSignature("body", "sha256=ä", "geheim")).toBe(false);
 });
 
-it("pingPlayers liest die Spielerzahl aus dem Status-Ping", async () => {
-  const json = Buffer.from(JSON.stringify({ players: { online: 7, max: 20 }, description: "x".repeat(200) }));
+it("ping liest Spieler und Version aus dem Status-Ping", async () => {
+  const json = Buffer.from(JSON.stringify({ version: { name: "Paper 1.21.10" }, players: { online: 7, max: 20, sample: [{ name: "Timonso" }, { name: "§aKauf VIP!" }, null] }, description: "x".repeat(200) }));
   const varInt = (value: number) => (value < 128 ? Buffer.from([value]) : Buffer.from([(value & 127) | 128, value >> 7]));
   const body = Buffer.concat([varInt(0), varInt(json.length), json]);
   const response = Buffer.concat([varInt(body.length), body]);
@@ -174,9 +175,9 @@ it("pingPlayers liest die Spielerzahl aus dem Status-Ping", async () => {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  expect(await pingPlayers({ host: "127.0.0.1", port })).toBe(7);
+  expect(await ping({ host: "127.0.0.1", port })).toEqual({ online: 7, max: 20, version: "Paper 1.21.10", names: ["Timonso"] });
   server.close();
-  await expect(pingPlayers({ host: "127.0.0.1", port })).rejects.toThrow();
+  await expect(ping({ host: "127.0.0.1", port })).rejects.toThrow();
 });
 
 it("mapLimit hält Grenze und Reihenfolge ein", async () => {
@@ -200,3 +201,36 @@ it("buildUpdateEmbeds entschärft fremde Texte und bleibt in den Discord-Grenzen
   expect(JSON.stringify(embed).length).toBeLessThan(6000);
   expect(buildUpdateEmbeds({ updated: [], failures: [], results: [] })).toEqual([]);
 });
+
+describe("parseVersionHistory", () => {
+  const read = (currentVersion: unknown) => parseVersionHistory(JSON.stringify({ oldVersion: "x", currentVersion }));
+  it.each([
+    ["1.21.10-130-ver/1.21.10@8043efd (MC: 1.21.10)", { version: "1.21.10", build: 130 }],
+    ["git-Paper-196 (MC: 1.20.1)", { version: "1.20.1", build: 196 }],
+    ["1.21.4-DEV-main@12d8fe0 (MC: 1.21.4)", { version: "1.21.4", build: null }],
+    ["kaputt", null],
+    [undefined, null],
+  ])("%s", (input, expected) => expect(read(input)).toEqual(expected));
+  it("verkraftet defektes JSON", () => expect(parseVersionHistory("{")).toBeNull());
+});
+
+it("javaVersion liest die Version aus dem Docker-Image", () => {
+  expect(javaVersion("ghcr.io/pelican-eggs/yolks:java_21")).toBe("Java 21");
+  expect(javaVersion("ghcr.io/parkervcp/yolks:java_21j9")).toBe("Java 21");
+  expect(javaVersion("debian:12")).toBeNull();
+});
+
+it.each([
+  [30_000, "unter 1 Min."],
+  [5 * 60_000, "5 Min."],
+  [3_600_000, "1 Std."],
+  [90 * 60_000, "1 Std. 30 Min."],
+  [26 * 3_600_000, "1 Tag 2 Std."],
+])("formatDuration %i", (ms, expected) => expect(formatDuration(ms)).toBe(expected));
+
+it.each([
+  [0, "0 B"],
+  [1023, "1.023 B"],
+  [1536, "1,5 KB"],
+  [6 * 1024 ** 3, "6 GB"],
+])("formatBytes %i", (bytes, expected) => expect(formatBytes(bytes)).toBe(expected));

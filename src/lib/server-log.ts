@@ -46,8 +46,8 @@ export function concerns(error: LoadError, plugin: { plugin_name: string; file_n
 const MAX_LOG_BYTES = 50 * 1024 * 1024;
 
 /** Liest logs/latest.log. Gibt null zurück, wenn es die Datei nicht gibt oder sie zu groß ist. */
-export async function readLatestLog(server: string): Promise<string | null> {
+export async function readLatestLog(server: string, maxBytes = MAX_LOG_BYTES): Promise<string | null> {
   const file = (await listFiles(server, "/logs").catch(() => [])).find((entry) => entry.name === "latest.log");
-  if (!file || file.size > MAX_LOG_BYTES) return null;
+  if (!file || file.size > maxBytes) return null;
   return (await downloadFile(server, "/logs/latest.log")).toString("utf8");
 }

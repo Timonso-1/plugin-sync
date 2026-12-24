@@ -154,13 +154,24 @@ export interface ServerStatus {
   state: ServerState;
   /** Laufzeit des Containers in Millisekunden, 0 wenn er nicht läuft. */
   uptime: number;
+  memoryBytes: number;
+  /** 100 ist ein voll ausgelasteter Kern. */
+  cpuPercent: number;
+  diskBytes: number;
 }
 
 export async function serverStatus(server: string): Promise<ServerStatus> {
   const json = (await (await api(`/servers/${server}/resources`)).json()) as {
-    attributes: { current_state: string; resources?: { uptime?: number } };
+    attributes: { current_state: string; resources?: Partial<Record<"uptime" | "memory_bytes" | "cpu_absolute" | "disk_bytes", number>> };
   };
-  return { state: json.attributes.current_state, uptime: Number(json.attributes.resources?.uptime ?? 0) };
+  const { current_state, resources = {} } = json.attributes;
+  return {
+    state: current_state,
+    uptime: Number(resources.uptime ?? 0),
+    memoryBytes: Number(resources.memory_bytes ?? 0),
+    cpuPercent: Number(resources.cpu_absolute ?? 0),
+    diskBytes: Number(resources.disk_bytes ?? 0),
+  };
 }
 
 export async function createFolder(server: string, root: string, name: string): Promise<void> {
@@ -185,6 +196,10 @@ export interface ServerDetails {
   status: string | null;
   installing: boolean;
   address: Address | null;
+  node: string | null;
+  dockerImage: string | null;
+  /** 0 bedeutet unbegrenzt. */
+  limits: { memoryMb: number; diskMb: number; cpuPercent: number };
 }
 
 export async function serverDetails(server: string): Promise<ServerDetails> {
@@ -192,6 +207,9 @@ export async function serverDetails(server: string): Promise<ServerDetails> {
     attributes: {
       status: string | null;
       is_installing: boolean;
+      node?: string | null;
+      docker_image?: string | null;
+      limits?: { memory?: number; disk?: number; cpu?: number };
       relationships?: {
         allocations?: { data: { attributes: { ip: string; ip_alias: string | null; port: number; is_default: boolean } }[] };
       };
@@ -203,6 +221,13 @@ export async function serverDetails(server: string): Promise<ServerDetails> {
     status: json.attributes.status,
     installing: json.attributes.is_installing,
     address: main ? { host: main.ip_alias || main.ip, port: main.port } : null,
+    node: json.attributes.node ?? null,
+    dockerImage: json.attributes.docker_image ?? null,
+    limits: {
+      memoryMb: Number(json.attributes.limits?.memory ?? 0),
+      diskMb: Number(json.attributes.limits?.disk ?? 0),
+      cpuPercent: Number(json.attributes.limits?.cpu ?? 0),
+    },
   };
 }
 

@@ -16,6 +16,7 @@ const actions = await import("@/app/actions");
 const moduleActions = await import("@/app/module-actions");
 const accessActions = await import("@/app/access-actions");
 const { POST: upload } = await import("@/app/api/deploy/route");
+const { GET: live } = await import("@/app/api/servers/[id]/live/route");
 const access = await import("@/lib/access");
 const db = await import("@/lib/db");
 const { DENIED } = await import("@/lib/session");
@@ -200,6 +201,16 @@ describe.skipIf(!databaseUrl)("Zugriff", () => {
       expect((await send([one])).status).not.toBe(403);
       expect(fetch).toHaveBeenCalled();
     });
+  });
+
+  it("zeigt die Auslastung nur für erlaubte Server", async () => {
+    await access.addGrant({ userId: "github:2" }, "view", one);
+    const status = async (id: unknown) => (await live(new Request("http://x/"), { params: Promise.resolve({ id: String(id) }) })).status;
+    expect([await status(two), await status(9999), await status("x")]).toEqual([404, 404, 404]);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await status(one)).toBe(502);
+    session.user = null;
+    expect(await status(one)).toBe(401);
   });
 
   describe("wer Zugriffe verwaltet, kann sich nicht hocharbeiten", () => {

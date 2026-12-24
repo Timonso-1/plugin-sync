@@ -154,6 +154,9 @@ export class FakePelican {
           attributes: {
             status: found.status,
             is_installing: false,
+            node: "node-1",
+            docker_image: "ghcr.io/pelican-eggs/yolks:java_21",
+            limits: { memory: 6144, disk: 20480, cpu: 200, swap: 0, io: 500 },
             relationships: { allocations: { data: [{ attributes: allocation }] } },
           },
         },
@@ -264,7 +267,11 @@ export class FakePelican {
           json: {
             attributes: {
               current_state: server.state,
-              resources: { uptime: server.state === "offline" ? 0 : Math.max(1, Date.now() - server.startedAt) },
+              resources: {
+                uptime: server.state === "offline" ? 0 : Math.max(1, Date.now() - server.startedAt),
+                ...(server.state === "offline" ? { memory_bytes: 0, cpu_absolute: 0 } : { memory_bytes: 3_221_225_472, cpu_absolute: 42.5 }),
+                disk_bytes: 5_368_709_120,
+              },
             },
           },
         };
