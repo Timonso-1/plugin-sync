@@ -1,0 +1,107 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { getServer, listServers } from "@/lib/db";
+import { requireUser } from "@/lib/session";
+import { safeJarName } from "@/lib/util";
+import { getModuleConfig, saveModuleConfig } from "@/modules/config";
+import { parsePrForm } from "@/modules/pr-server/form";
+import { enqueuePrDelete, enqueuePrDeploy } from "@/modules/pr-server/service";
+import { getPrServer } from "@/modules/pr-server/store";
+import { isProject } from "@/modules/server-updater/papermc";
+import { enqueueSoftwareCheck, enqueueSoftwareDetect, enqueueSoftwareUpdate } from "@/modules/server-updater/service";
+import { deleteSoftware, getSoftware, saveSoftware } from "@/modules/server-updater/store";
+import type { FormState } from "./actions";
+
+const refreshAll = () => revalidatePath("/", "layout");
+const text = (form: FormData, key: string) => String(form.get(key) ?? "").trim();
+const DISABLED = { error: "Das Modul ist abgeschaltet." };
+
+// --- Einstellungen ---
+
+export async function saveUpdaterSettings(_previous: FormState, form: FormData): Promise<FormState> {
+  await requireUser();
+  await saveModuleConfig("server-updater", {
+    enabled: form.get("enabled") === "on",
+    allowUnstable: form.get("allow_unstable") === "on",
+  });
+  refreshAll();
+  return { ok: "Gespeichert." };
+}
+
+export async function savePrSettings(_previous: FormState, form: FormData): Promise<FormState> {
+  await requireUser();
+  const result = await parsePrForm(form, await getModuleConfig("pr-server"));
+  if ("error" in result) return { error: result.error };
+  if (result.value.enabled) {
+    const missing = ["PELICAN_APPLICATION_KEY", "GITHUB_WEBHOOK_SECRET"].filter((name) => !process.env[name]);
+    if (!process.env.GITHUB_PR_TOKEN && !process.env.GITHUB_TOKEN) missing.push("GITHUB_PR_TOKEN");
+    if (missing.length) return { error: `In der Umgebung fehlt: ${missing.join(", ")}` };
+  }
+  await saveModuleConfig("pr-server", result.value);
+  refreshAll();
+  return { ok: "Gespeichert." };
+}
+
+// --- Server-Software ---
+
+export async function configureSoftware(serverId: number, _previous: FormState, form: FormData): Promise<FormState> {
+  await requireUser();
+  const server = (await listServers()).find((entry) => entry.id === serverId);
+  if (!server) return { error: "Server nicht gefunden." };
+  if ((await getSoftware(serverId))?.pending) return { error: "Auf diesem Server läuft gerade ein Update." };
+
+  const project = text(form, "project");
+  if (!project) {
+    await deleteSoftware(serverId);
+    refreshAll();
+    return { ok: "Wird nicht mehr überwacht." };
+  }
+  const jar = safeJarName(text(form, "jar_name"));
+  if (!isProject(project) || !jar) return { error: "Software und JAR-Dateinamen angeben." };
+  await saveSoftware(serverId, project, jar, form.get("auto_update") === "on");
+  await enqueueSoftwareDetect(server);
+  refreshAll();
+  return { ok: "Gespeichert, die Version wird erkannt." };
+}
+
+export async function checkSoftwareNow(_previous: FormState): Promise<FormState> {
+  await requireUser();
+  if (!(await getModuleConfig("server-updater")).enabled) return DISABLED;
+  const created = await enqueueSoftwareCheck();
+  refreshAll();
+  return { ok: created ? "Läuft, Details unter Aufgaben." : "Ist schon eingeplant." };
+}
+
+export async function updateSoftwareNow(serverId: number, _previous: FormState, form: FormData): Promise<FormState> {
+  await requireUser();
+  if (!(await getModuleConfig("server-updater")).enabled) return DISABLED;
+  const [server, row] = await Promise.all([getServer(serverId), getSoftware(serverId)]);
+  const version = text(form, "version");
+  if (!server || server.kind !== "managed" || !row) return { error: "Server ist nicht eingerichtet." };
+  if (!/^[\w.+-]{1,60}$/.test(version)) return { error: "Keine Version ausgewählt." };
+  const created = await enqueueSoftwareUpdate(server, { version, manual: true });
+  refreshAll();
+  return { ok: created ? "Eingeplant, Details unter Aufgaben." : "Ist schon eingeplant." };
+}
+
+// --- PR-Testserver ---
+
+export async function deletePrServer(id: number, _previous: FormState): Promise<FormState> {
+  await requireUser();
+  const row = await getPrServer(id);
+  if (!row || row.status === "deleted") return { error: "Gibt es nicht mehr." };
+  await enqueuePrDelete(row, "manual");
+  refreshAll();
+  return { ok: "Wird gelöscht." };
+}
+
+export async function redeployPrServer(id: number, _previous: FormState): Promise<FormState> {
+  await requireUser();
+  if (!(await getModuleConfig("pr-server")).enabled) return DISABLED;
+  const row = await getPrServer(id);
+  if (!row) return { error: "Gibt es nicht mehr." };
+  await enqueuePrDeploy(row.repo, row.pr_number);
+  refreshAll();
+  return { ok: "Eingeplant." };
+}

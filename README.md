@@ -18,6 +18,7 @@ Dateinamens.
 - **Aufgaben**: alles, was im Hintergrund läuft, mit Log
 - **Verlauf**: jede Aktion pro Server und Plugin, mit Filter
 - **Benachrichtigung**: Updates und neue Fehler optional per Discord-Webhook
+- **Module**, einzeln abschaltbar: [Server-Updater](#modul-server-updater) und [PR-Testserver](#modul-pr-testserver)
 - **Login**: GitHub oder Discord, nur Accounts aus `ALLOWED_USERS`
 
 ## Voraussetzungen
@@ -100,6 +101,45 @@ Damit ein neues Release sofort verteilt wird, im Plugin-Repo unter Settings -> W
 
 Hängt eine CI die JAR erst nach dem Veröffentlichen an, findet der Webhook noch keine Datei. Dann übernimmt der nächste
 reguläre Check.
+
+## Modul Server-Updater
+
+Hält Paper und Velocity aktuell. Einschalten unter Einstellungen, danach pro Server unter Server-Software einrichten.
+PluginSync erkennt Version und Build über die Prüfsumme der JAR.
+
+Ablauf: Backup in Pelican, JAR tauschen, Neustart, Startprüfung. Scheitert der Start oder lädt ein Plugin nicht, das
+vorher lud, kommt die alte JAR zurück und dieser Build wird auf dem Server übersprungen.
+
+- Automatisch kommen nur neue Builds **derselben** Minecraft-Version.
+- Der erste Server, der als Testserver markiert ist, bekommt den Build zuerst. Ohne Testserver mit derselben Version
+  passiert automatisch nichts.
+- Versionswechsel gehen nur von Hand. Scheitert einer, spielt PluginSync das ganze Backup zurück. Dabei löscht Pelican
+  vorher alle Dateien des Servers.
+- Das Backup-Limit des Servers in Pelican muss mindestens 2 sein. Nach einem Erfolg löscht PluginSync sein voriges Backup.
+
+## Modul PR-Testserver
+
+Jeder Pull Request eines freigegebenen Accounts bekommt einen eigenen Server mit der JAR aus GitHub Actions. Status und
+Adresse stehen als Kommentar am PR. Ein neuer Commit aktualisiert den Server, Schließen oder Ablauf löscht ihn.
+
+Einrichten:
+
+1. `PELICAN_APPLICATION_KEY` und `GITHUB_PR_TOKEN` setzen, siehe `.env.example`.
+2. In Pelican freie Allocations auf dem Node anlegen.
+3. Im Repo den Workflow auf `pull_request` laufen lassen und die JAR mit `actions/upload-artifact` hochladen.
+4. Im Webhook des Repos zusätzlich "Pull requests" und "Workflow runs" auswählen.
+5. Unter Einstellungen ausfüllen und einschalten.
+
+Grenzen und Schutz:
+
+- Keine Forks, nur eingetragene Repos und Accounts. Geprüft wird über die GitHub-API, nicht anhand des Webhooks.
+- Höchstens 2 Server gleichzeitig, mit RAM-, CPU- und Speicherlimit. Weitere PRs warten.
+- Gelöscht wird nur, was das Modul selbst angelegt hat. Dafür bekommt jeder Server vorab eine zufällige `external_id`,
+  die beim Löschen in Pelican übereinstimmen muss.
+- Whitelist und `online-mode` sind an. Die Testdatenbank gehört nur diesem Server und wird mit ihm gelöscht.
+- Der Code aus dem PR läuft auf deinem Node und erreicht dessen Netzwerk. Gib deshalb nur Accounts frei, denen du
+  vertraust.
+- Ist das Modul aus, entstehen keine neuen Server. Bestehende werden weiter aufgeräumt.
 
 ## Tests
 

@@ -62,7 +62,7 @@ interface PendingUpdate {
 }
 
 /** Gründe, die nur der Server selbst kennt. null bedeutet, dass jetzt ausgerollt werden darf. */
-async function holdBack(server: ServerRow): Promise<string | null> {
+export async function holdBack(server: ServerRow): Promise<string | null> {
   if (await isStartCheckRunning(server.id)) return "Startprüfung läuft noch";
   if (!server.only_empty || !server.auto_restart) return null;
   try {

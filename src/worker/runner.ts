@@ -1,5 +1,5 @@
 import { claimJob, finishJob, logJob, retryJob, type JobRow } from "../lib/jobs";
-import { errorMessage } from "../lib/util";
+import { errorMessage, PermanentError } from "../lib/util";
 import type { JobHandler } from "./handlers";
 
 export class JobTimeoutError extends Error {
@@ -28,7 +28,7 @@ export async function runJob(job: JobRow, handler: JobHandler): Promise<void> {
   } catch (error) {
     const message = errorMessage(error);
     await logJob(job.id, "error", message);
-    if (job.attempts < job.max_attempts) {
+    if (job.attempts < job.max_attempts && !(error instanceof PermanentError)) {
       const delay = backoffSeconds(job.attempts);
       await logJob(job.id, "info", `Versuch ${job.attempts} von ${job.max_attempts}, nächster in ${delay} Sekunden`);
       await retryJob(job.id, message, delay);
