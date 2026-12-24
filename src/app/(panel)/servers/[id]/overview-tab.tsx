@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { ActivityChart } from "@/components/activity-chart";
 import { CircleCheck, History, LoaderCircle } from "@/components/icons";
 import { Alert, Card, Empty, StatusBadge } from "@/components/ui";
-import type { DeploymentRow } from "@/lib/db";
+import type { DailyActivity, DeploymentRow } from "@/lib/db";
 import { needsAttention, type PluginInfo } from "@/lib/plugin-health";
 import type { ServerOverview } from "@/lib/server-overview";
 import { formatRelative } from "@/lib/util";
@@ -17,11 +18,13 @@ export default function OverviewTab({
   overview,
   plugins,
   history,
+  activity,
 }: {
   serverId: number;
   overview: Promise<ServerOverview>;
   plugins: Promise<PluginInfo[] | string>;
   history: DeploymentRow[];
+  activity: DailyActivity[];
 }) {
   return (
     <>
@@ -29,6 +32,7 @@ export default function OverviewTab({
       <Suspense fallback={<Card title="Auslastung">Frage Pelican...</Card>}>
         <LoadedUsage serverId={serverId} overview={overview} />
       </Suspense>
+      <ActivityChart data={activity} />
       <div className="grid-half">
         <Card title="Zu tun" flush>
           <Suspense

@@ -6,7 +6,7 @@ import { DeploymentTable } from "@/components/deployment-table";
 import { LoaderCircle, Upload } from "@/components/icons";
 import { RowMenu } from "@/components/row-menu";
 import { Badge, Card, Empty, PageHeader } from "@/components/ui";
-import { getServer, listAssignments, listBackups, listDeployments, listPlugins, type ServerRow } from "@/lib/db";
+import { dailyActivity, getServer, listAssignments, listBackups, listDeployments, listPlugins, type ServerRow } from "@/lib/db";
 import { readInstalled } from "@/lib/inventory";
 import { inspectPlugins, type PluginInfo } from "@/lib/plugin-health";
 import { findLoadErrors, readLatestLog } from "@/lib/server-log";
@@ -89,6 +89,7 @@ export default async function ServerPage({
           overview={overview}
           plugins={loadPlugins(server)}
           history={await listDeployments({ scope: [server.id] }, 5)}
+          activity={await dailyActivity([server.id], 30)}
         />
       )}
       {tab === "plugins" && (

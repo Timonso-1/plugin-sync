@@ -14,12 +14,14 @@ export function PageHeader({ title, subtitle, aside }: { title: ReactNode; subti
 
 export function Card({
   title,
+  icon,
   subtitle,
   action,
   children,
   flush,
 }: {
   title?: ReactNode;
+  icon?: ReactNode;
   subtitle?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
@@ -29,7 +31,8 @@ export function Card({
     <section className="card">
       {title && (
         <header className="card-header">
-          <div>
+          {icon && <span className="card-icon">{icon}</span>}
+          <div className="card-heading">
             <h2>{title}</h2>
             {subtitle && <p className="muted">{subtitle}</p>}
           </div>

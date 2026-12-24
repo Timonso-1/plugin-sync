@@ -3,6 +3,7 @@ import { createServer, type AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import type { AssignmentRow, ServerRow } from "@/lib/db";
 import type { InstalledJar } from "@/lib/inventory";
+import { axisTicks } from "@/lib/chart";
 import { readPluginMeta } from "@/lib/jar";
 import { buildMatrix } from "@/lib/matrix";
 import { buildUpdateEmbeds } from "@/lib/notify";
@@ -265,3 +266,12 @@ describe("inspectPlugins", () => {
     expect(list[0].detail).toBe("Error occurred while enabling Kaputt v1 (Is it up to date?)");
   });
 });
+
+it.each([
+  [0, [0, 1, 2, 3]],
+  [1, [0, 1, 2, 3]],
+  [4, [0, 1, 2, 3, 4]],
+  [10, [0, 3, 6, 9, 12]],
+  [13, [0, 5, 10, 15]],
+  [120, [0, 30, 60, 90, 120]],
+])("axisTicks %i", (max, expected) => expect(axisTicks(max)).toEqual(expected));

@@ -5,6 +5,7 @@
 // Server Components zu "createContext only works in Client Components" führt.
 export {
   Boxes,
+  ChartColumn,
   Check,
   ChevronDown,
   ChevronRight,

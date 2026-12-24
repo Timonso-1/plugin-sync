@@ -869,18 +869,24 @@ a.list-title { text-decoration: none; }
 
 /* ---------- Diagramm ---------- */
 
-.legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 0; padding: 0; list-style: none; font-size: 12.5px; color: var(--muted); }
+.card-heading { flex: 1; min-width: 0; }
+.card-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: rgba(255, 255, 255, 0.06); }
+
+.legend { display: flex; justify-content: center; flex-wrap: wrap; gap: 16px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
 .legend li { display: flex; align-items: center; gap: 6px; }
-.swatch { width: 9px; height: 9px; border-radius: 3px; }
-.chart .is-success, .swatch.is-success { background: var(--accent); }
-.chart .is-error, .swatch.is-error { background: var(--danger); }
-.chart { position: relative; padding-top: 18px; }
-.chart-max { position: absolute; top: 0; left: 0; font-size: 12px; }
-.chart-plot { display: flex; align-items: stretch; height: 130px; border-top: 1px dashed var(--border); border-bottom: 1px solid var(--border-strong); }
-.chart-day { position: relative; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; }
-.chart-day > span { width: min(16px, 70%); min-height: 3px; border-radius: 2px; }
-.chart-day > span:first-child { border-radius: 4px 4px 0 0; }
+.swatch { width: 10px; height: 10px; border-radius: 3px; }
+.chart .is-success { background: var(--accent); }
+.chart .is-error { background: var(--danger); }
+.chart { padding-top: 6px; }
+.chart-plot { position: relative; height: 220px; margin: 0 8px 46px 34px; }
+.chart-line { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--border); color: var(--faint); font-size: 12.5px; line-height: 0; }
+.chart-line { text-indent: -34px; }
+.chart-days { position: absolute; inset: 0; display: flex; }
+.chart-day { position: relative; flex: 1; min-width: 0; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
 .chart-day:hover { background: rgba(255, 255, 255, 0.04); }
+.chart-day > [class^="is-"] { flex: 0 1 12px; border-radius: 4px 4px 0 0; }
+.chart-date { position: absolute; top: calc(100% + 8px); left: 50%; display: none; color: var(--faint); font-size: 12.5px; white-space: nowrap; transform: translateX(-50%); }
+.chart-day:is([data-from-end="0"], [data-from-end="2"], [data-from-end="4"]) .chart-date { display: block; }
 .chart-tip {
   position: absolute;
   z-index: 2;
@@ -900,7 +906,11 @@ a.list-title { text-decoration: none; }
 .chart-day:hover .chart-tip { display: flex; }
 .chart-day:nth-child(-n + 5) .chart-tip { left: 0; transform: none; }
 .chart-day:nth-last-child(-n + 5) .chart-tip { left: auto; right: 0; transform: none; }
-.chart-axis { display: flex; justify-content: space-between; margin-top: 6px; font-size: 12px; }
+@media (max-width: 1100px) {
+  .chart-plot { height: 180px; }
+  /* Weniger Platz: nur noch jeder sechste Tag bekommt ein Datum */
+  .chart-day:is([data-from-end="2"], [data-from-end="4"]) .chart-date { display: none; }
+}
 
 /* ---------- Zugriff ---------- */
 
