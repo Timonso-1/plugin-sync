@@ -15,12 +15,13 @@ export function ActionButton({
 }: {
   action: (previous: FormState) => Promise<FormState>;
   children: ReactNode;
-  variant?: "primary" | "secondary" | "ghost";
+  variant?: "primary" | "secondary" | "ghost" | "menu";
   size?: "sm" | "md";
   pendingLabel?: string;
   confirm?: Confirm;
   /** Pflicht, wenn der Button nur ein Icon zeigt. */
   title?: string;
+  danger?: boolean;
 }) {
   const show = useResultToast();
   return (

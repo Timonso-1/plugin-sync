@@ -8,7 +8,7 @@ import { useToast } from "./toast";
 import { Alert } from "./ui";
 import { useWarnBeforeUnload } from "./unsaved";
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "menu";
 
 /** Button, der ein Formular im Dialog öffnet. Nach dem Speichern schließt es sich, bei Fehlern bleiben die Eingaben stehen. */
 export function FormDialog({

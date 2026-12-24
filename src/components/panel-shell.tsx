@@ -3,8 +3,9 @@
 import { ChevronDown, ChevronRight, ChevronsUpDown, LogOut, PanelLeft, PackageCheck } from "@/components/icons";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { findNav, NAV } from "./nav";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Ability } from "@/lib/permissions";
+import { findNav, visibleNav } from "./nav";
 import { ToastProvider } from "./toast";
 
 export interface ShellUser {
@@ -34,12 +35,14 @@ function writeCollapsed(collapsed: boolean) {
 export function PanelShell({
   user,
   modules,
+  permissions,
   signOutAction,
   children,
 }: {
   user: ShellUser;
   /** Eingeschaltete Module. */
   modules: string[];
+  permissions: readonly string[];
   signOutAction: () => Promise<void>;
   children: ReactNode;
 }) {
@@ -71,6 +74,7 @@ export function PanelShell({
     });
 
   const active = findNav(pathname);
+  const nav = useMemo(() => visibleNav(new Ability(permissions), modules), [permissions, modules]);
 
   return (
     <div className={`shell${collapsed ? " is-collapsed" : ""}${mobileOpen ? " is-mobile-open" : ""}`}>
@@ -86,7 +90,7 @@ export function PanelShell({
         </Link>
 
         <nav className="sidebar-nav">
-          {NAV.map((group) => {
+          {nav.map((group) => {
             const closed = closedGroups.has(group.label);
             return (
               <div key={group.label} className="nav-group">
@@ -95,7 +99,7 @@ export function PanelShell({
                   <ChevronDown size={14} className={closed ? "rotate" : undefined} />
                 </button>
                 {!closed &&
-                  group.items.filter((item) => !item.module || modules.includes(item.module)).map((item) => {
+                  group.items.map((item) => {
                     const Icon = item.icon;
                     const isActive = active?.item.href === item.href;
                     return (

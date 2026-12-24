@@ -1,55 +1,78 @@
-import { ListChecks } from "@/components/icons";
+import { CircleCheck, Clock, ListChecks, RefreshCw, TriangleAlert } from "@/components/icons";
 import Link from "next/link";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { DataTable } from "@/components/data-table";
 import { JobBadge } from "@/components/job-badge";
+import { NoAccess } from "@/components/no-access";
+import { StatCards } from "@/components/stat-cards";
 import { Alert, Card, Empty, PageHeader } from "@/components/ui";
-import { hasActiveJobs, listJobs, overdueJobs } from "@/lib/jobs";
+import { hasActiveJobs, listJobs, overdueJobs, type JobStatus } from "@/lib/jobs";
 import { requireUser } from "@/lib/session";
-import { formatDateTime } from "@/lib/util";
+import { formatDateTime, parseDbDate } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Aufgaben" };
 
 export default async function JobsPage() {
-  await requireUser();
+  const { ability } = await requireUser();
+  if (!ability.can("viewSystem")) return <NoAccess />;
   const [jobs, active, overdue] = await Promise.all([listJobs(), hasActiveJobs(), overdueJobs()]);
+  const count = (status: JobStatus) => jobs.filter((job) => job.status === status).length;
 
   return (
-    <>
+    <div className="page">
       <AutoRefresh active={active} />
       <PageHeader title="Aufgaben" subtitle="Was der Worker im Hintergrund erledigt" />
-      <div className="stack page-body">
-        {overdue > 0 && (
-          <Alert tone="danger">
-            {overdue} Aufgaben warten seit über zwei Minuten. Wahrscheinlich läuft der Worker nicht, sieh ins Server-Log.
-          </Alert>
-        )}
-        <Card title="Letzte 100" flush>
-          {jobs.length === 0 ? (
-            <Empty icon={<ListChecks size={20} />} title="Noch keine Aufgaben" />
-          ) : (
-            <ul className="list">
-              {jobs.map((job) => (
-                <li key={job.id} className="list-row">
-                  <div className="list-main">
-                    <div className="list-title">
-                      <Link href={`/jobs/${job.id}`}>{job.title}</Link>
-                      <JobBadge status={job.status} />
-                      {job.attempts > 1 && (
-                        <span className="muted small">
-                          Versuch {job.attempts} von {job.max_attempts}
-                        </span>
-                      )}
-                    </div>
-                    {job.error && <div className="list-sub text-danger">{job.error}</div>}
+      {overdue > 0 && (
+        <Alert tone="danger">
+          {overdue} Aufgaben warten seit über zwei Minuten. Wahrscheinlich läuft der Worker nicht, sieh ins Server-Log.
+        </Alert>
+      )}
+      <StatCards
+        cards={[
+          { label: "Laufen gerade", value: count("running"), icon: <RefreshCw size={18} />, tone: "info" },
+          { label: "Warten", value: count("queued"), icon: <Clock size={18} /> },
+          { label: "Fertig", value: count("success"), icon: <CircleCheck size={18} />, tone: "success" },
+          {
+            label: "Fehlgeschlagen",
+            value: count("error"),
+            icon: <TriangleAlert size={18} />,
+            tone: count("error") > 0 ? "danger" : "neutral",
+          },
+        ]}
+      />
+      <Card title="Letzte 100 Aufgaben" flush>
+        <DataTable
+          searchLabel="Aufgabe suchen"
+          columns={[
+            { key: "title", label: "Aufgabe", sortable: true },
+            { key: "status", label: "Status", sortable: true },
+            { key: "attempts", label: "Versuche", wide: true },
+            { key: "time", label: "Zeit", align: "end", sortable: true, wide: true },
+          ]}
+          rows={jobs.map((job) => {
+            const time = job.started_at ?? job.created_at;
+            return {
+              id: job.id,
+              href: `/jobs/${job.id}`,
+              text: `${job.title} ${job.error ?? ""}`,
+              sort: { title: job.title, status: job.status, time: parseDbDate(time).getTime() },
+              cells: {
+                title: (
+                  <div className="cell-main">
+                    <Link href={`/jobs/${job.id}`}>{job.title}</Link>
+                    {job.error && <span className="text-danger">{job.error}</span>}
                   </div>
-                  <span className="list-meta">{formatDateTime(job.started_at ?? job.created_at)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </div>
-    </>
+                ),
+                status: <JobBadge status={job.status} />,
+                attempts: `${job.attempts} von ${job.max_attempts}`,
+                time: <span className="muted">{formatDateTime(time)}</span>,
+              },
+            };
+          })}
+          empty={<Empty icon={<ListChecks size={20} />} title="Noch keine Aufgaben" />}
+        />
+      </Card>
+    </div>
   );
 }

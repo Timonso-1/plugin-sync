@@ -1,16 +1,15 @@
-import { History, Undo2 } from "@/components/icons";
-import { rollbackBackup } from "@/app/actions";
-import { ActionButton } from "@/components/action-button";
+import { BackupTable } from "@/components/backup-table";
+import { DeploymentTable } from "@/components/deployment-table";
 import { Pager } from "@/components/pager";
-import { Badge, Card, Empty, PageHeader, StatusBadge } from "@/components/ui";
+import { Card, PageHeader } from "@/components/ui";
 import { countDeployments, listBackups, listDeployments, listServers, type DeploymentFilter } from "@/lib/db";
+import { scopeFor } from "@/lib/scope";
 import { requireUser } from "@/lib/session";
-import { formatDateTime } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Verlauf" };
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 20;
 
 type Search = Promise<Record<string, string | string[] | undefined>>;
 
@@ -24,20 +23,22 @@ function positive(value: string): number | undefined {
 }
 
 export default async function DeploymentsPage({ searchParams }: { searchParams: Search }) {
-  await requireUser();
+  const { ability } = await requireUser();
   const params = await searchParams;
   const status = first(params.status);
+  const servers = ability.filter("view", await listServers());
   const filter: DeploymentFilter = {
+    scope: scopeFor(ability, servers),
     serverId: positive(first(params.server)),
     status: isStatus(status) ? status : undefined,
     search: first(params.q).trim().slice(0, 100) || undefined,
   };
 
-  const [servers, backups, total] = await Promise.all([listServers(), listBackups(), countDeployments(filter)]);
+  const [allBackups, total] = await Promise.all([listBackups(), countDeployments(filter)]);
+  const backups = allBackups.filter((backup) => ability.canOn("view", backup.server_id));
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const page = Math.min(positive(first(params.page)) ?? 1, pages);
-  const deployments = await listDeployments(PAGE_SIZE, (page - 1) * PAGE_SIZE, filter);
-  const serverNames = new Map(servers.map((server) => [server.id, server.name]));
+  const deployments = await listDeployments(filter, PAGE_SIZE, (page - 1) * PAGE_SIZE);
 
   const pageLink = (target: number) => {
     const query = new URLSearchParams();
@@ -49,12 +50,12 @@ export default async function DeploymentsPage({ searchParams }: { searchParams: 
   };
 
   return (
-    <>
+    <div className="page">
       <PageHeader title="Verlauf" subtitle="Alle Aktionen und gesicherte alte Versionen" />
 
       <div className="grid-main">
         <Card title="Aktionen" subtitle={`${total} Einträge`} flush>
-          <form className="filter" action="/deployments">
+          <form className="toolbar filter" action="/deployments">
             <input name="q" placeholder="Plugin suchen" defaultValue={filter.search} aria-label="Plugin suchen" />
             <select name="server" defaultValue={filter.serverId ?? ""} aria-label="Server">
               <option value="">Alle Server</option>
@@ -75,79 +76,15 @@ export default async function DeploymentsPage({ searchParams }: { searchParams: 
             </button>
           </form>
 
-          {deployments.length === 0 ? (
-            <Empty icon={<History size={20} />} title="Keine Einträge" />
-          ) : (
-            <ul className="list">
-              {deployments.map((entry) => (
-                <li key={entry.id} className="list-row">
-                  <div className="list-main">
-                    <div className="list-title">
-                      {entry.plugin_name}
-                      <StatusBadge status={entry.status} action={entry.action} />
-                      {entry.trigger === "auto" && <Badge tone="info">Auto</Badge>}
-                    </div>
-                    <div className="list-sub">
-                      {entry.server_name}
-                      {entry.version && ` · ${entry.version}`}
-                      {entry.file_name && (
-                        <>
-                          {" · "}
-                          <span className="mono">{entry.file_name}</span>
-                        </>
-                      )}
-                      {entry.removed && ` · ersetzt ${entry.removed}`}
-                    </div>
-                    {entry.message && (
-                      <div className={`list-sub ${entry.status === "error" ? "text-danger" : ""}`}>{entry.message}</div>
-                    )}
-                  </div>
-                  <span className="list-meta">{formatDateTime(entry.created_at)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+          <DeploymentTable entries={deployments} />
 
           <Pager page={page} pages={pages} href={pageLink} />
         </Card>
 
         <Card title="Rollback" subtitle="Ersetzte Versionen, die noch auf dem Server liegen" flush>
-          {backups.length === 0 ? (
-            <Empty icon={<Undo2 size={20} />} title="Noch keine Backups">
-              Beim nächsten Austausch wird die alte Version gesichert.
-            </Empty>
-          ) : (
-            <ul className="list">
-              {backups.map((backup) => {
-                const server = serverNames.get(backup.server_id) ?? "Unbekannter Server";
-                const version = backup.version ?? "unbekannte Version";
-                return (
-                  <li key={backup.id} className="list-row">
-                    <div className="list-main">
-                      <div className="list-title">{backup.plugin_name}</div>
-                      <div className="list-sub">
-                        {version} · {server} · {formatDateTime(backup.created_at)}
-                      </div>
-                    </div>
-                    <ActionButton
-                      action={rollbackBackup.bind(null, backup.id)}
-                      variant="secondary"
-                      pendingLabel="Setze zurück..."
-                      confirm={{
-                        title: `${backup.plugin_name} zurücksetzen?`,
-                        text: `Auf ${server} kommt Version ${version} zurück. Die jetzige Version wird dabei gesichert. Der Server startet neu, sofern das dort eingeschaltet ist.`,
-                        label: "Zurücksetzen",
-                      }}
-                    >
-                      <Undo2 size={13} /> Zurücksetzen
-                    </ActionButton>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          <BackupTable backups={backups} servers={servers} ability={ability} showServer />
         </Card>
       </div>
-    </>
+    </div>
   );
 }

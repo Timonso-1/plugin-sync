@@ -3,6 +3,7 @@ import Link from "next/link";
 import { deletePrServer, redeployPrServer } from "@/app/module-actions";
 import { ActionButton } from "@/components/action-button";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { NoAccess } from "@/components/no-access";
 import { Alert, Badge, Card, Empty, PageHeader, type Tone } from "@/components/ui";
 import { hasActiveJobs } from "@/lib/jobs";
 import { requireUser } from "@/lib/session";
@@ -22,14 +23,15 @@ const STATUS: Record<PrStatus, { tone: Tone; label: string }> = {
 };
 
 export default async function PrServersPage() {
-  await requireUser();
+  const { ability } = await requireUser();
+  if (!ability.can("managePrServers")) return <NoAccess />;
   const [config, rows, active] = await Promise.all([getModuleConfig("pr-server"), listPrServers(), hasActiveJobs()]);
 
   return (
-    <>
+    <div className="page">
       <AutoRefresh active={active} />
       <PageHeader title="PR-Testserver" subtitle={`Höchstens ${config.maxServers} gleichzeitig mit je ${config.memoryMb} MB RAM`} />
-      <div className="stack page-body">
+      <div className="stack">
         {!config.enabled && (
           <Alert tone="info">
             Das Modul ist abgeschaltet. Bestehende Testserver laufen noch ab und werden gelöscht.{" "}
@@ -87,6 +89,6 @@ export default async function PrServersPage() {
           )}
         </Card>
       </div>
-    </>
+    </div>
   );
 }

@@ -7,7 +7,8 @@ import { removeFromServers, rollback, type ServerResult } from "@/lib/deploy";
 import { adopt, findSuggestions } from "@/lib/detect";
 import { readInstalled } from "@/lib/inventory";
 import { listPelicanServers, power } from "@/lib/pelican";
-import { requireUser } from "@/lib/session";
+import { authorize, authorizeOn, DENIED, requireUser } from "@/lib/session";
+import type { Ability } from "@/lib/permissions";
 import { enqueueUpdateCheck } from "@/lib/updater";
 import { errorMessage, parseAddress, parseSourceRef, parseTime } from "@/lib/util";
 
@@ -38,6 +39,7 @@ export async function rollbackBackup(backupId: number, _previous: FormState): Pr
     const backup = await store.getBackup(backupId);
     const server = backup && (await store.getServer(backup.server_id));
     if (!backup || !server) return { error: "Dieses Backup gibt es nicht mehr." };
+    if (!user.ability.canOn("rollback", server.id)) return DENIED;
     await audit(user, "deploy.rollback", `${backup.plugin_name} auf ${server.name} auf ${backup.version ?? "unbekannte Version"}`);
     const result = await rollback(backupId, Boolean(server.auto_restart));
     refreshAll();
@@ -56,6 +58,7 @@ export async function removeInstalled(pluginName: string, _previous: FormState, 
   const wanted = ids(form, "servers");
   const servers = (await store.listServers()).filter((server) => wanted.includes(server.id));
   if (!servers.length) return { error: "Kein Server ausgewählt." };
+  if (servers.some((server) => !user.ability.canOn("remove", server.id))) return DENIED;
   await audit(user, "deploy.remove", `${pluginName} von ${servers.map((server) => server.name).join(", ")}`);
   const results = await removeFromServers(servers, pluginName);
   refreshAll();
@@ -69,9 +72,11 @@ export async function removeInstalled(pluginName: string, _previous: FormState, 
 
 /** Übernimmt auf Modrinth erkannte Plugins. Ermittelt sie neu, statt Angaben aus dem Browser zu vertrauen. */
 export async function adoptDetected(keys: string[], _previous: FormState): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorize("managePlugins");
+  if (!user) return DENIED;
   try {
-    const servers = await store.listServers();
+    // Übernehmen weist die Server zu und braucht dort deshalb das Recht zum Installieren
+    const servers = user.ability.filter("deploy", await store.listServers());
     const installed = await Promise.all(
       servers.map(async (server) => ({ server, jars: await readInstalled(server).catch(() => []) })),
     );
@@ -96,7 +101,8 @@ function pluginDir(form: FormData): string | null {
 }
 
 export async function addServer(_previous: FormState, form: FormData): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorize("manageServers");
+  if (!user) return DENIED;
   const name = text(form, "name");
   const pelicanId = text(form, "pelican_id");
   if (!name || !pelicanId) return { error: "Name und Pelican-ID sind Pflicht." };
@@ -114,7 +120,8 @@ export async function addServer(_previous: FormState, form: FormData): Promise<F
 
 /** Name und ID kommen erneut aus Pelican, nicht aus dem Browser. */
 export async function importServer(pelicanId: string, _previous: FormState): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorize("manageServers");
+  if (!user) return DENIED;
   try {
     const server = (await listPelicanServers()).find((entry) => entry.identifier === pelicanId);
     if (!server) return { error: "Diesen Server gibt es in Pelican nicht mehr." };
@@ -131,7 +138,8 @@ export async function importServer(pelicanId: string, _previous: FormState): Pro
 }
 
 export async function editServer(id: number, _previous: FormState, form: FormData): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorizeOn("edit", id);
+  if (!user) return DENIED;
   const name = text(form, "name");
   const directory = pluginDir(form);
   if (!name) return { error: "Der Name fehlt." };
@@ -160,7 +168,8 @@ export async function editServer(id: number, _previous: FormState, form: FormDat
 }
 
 export async function restartServer(id: number, _previous: FormState): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorizeOn("restart", id);
+  if (!user) return DENIED;
   try {
     const server = await store.getServer(id);
     if (!server) return { error: "Server nicht gefunden." };
@@ -174,7 +183,8 @@ export async function restartServer(id: number, _previous: FormState): Promise<F
 }
 
 export async function removeServer(id: number, _previous: FormState): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorize("manageServers");
+  if (!user) return DENIED;
   const server = await store.getServer(id);
   if (!server) return { error: "Server nicht gefunden." };
   await audit(user, "server.remove", server.name);
@@ -188,6 +198,11 @@ export async function removeServer(id: number, _previous: FormState): Promise<Fo
 const PLUGIN_GONE = "Plugin nicht gefunden.";
 const pluginLabel = (plugin: store.PluginRow) => plugin.name ?? plugin.ref;
 const findPlugin = async (id: number) => (await store.listPlugins()).find((entry) => entry.id === id);
+
+/** Eine Quelle bestimmt, welcher Code auf den Servern landet. Ändern darf sie nur, wer dort auch installieren darf. */
+const canDeployTo = (ability: Ability, serverIds: number[]) => serverIds.every((serverId) => ability.canOn("deploy", serverId));
+const assignedServers = async (pluginId: number) =>
+  (await store.listAssignments()).filter((entry) => entry.plugin_id === pluginId).map((entry) => entry.server_id);
 
 type PluginInput = Omit<store.NewPlugin, "auto_update">;
 
@@ -222,17 +237,22 @@ function parsePlugin(form: FormData): { plugin: PluginInput } | { error: string 
 }
 
 export async function addPlugin(_previous: FormState, form: FormData): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorize("managePlugins");
+  if (!user) return DENIED;
   const parsed = parsePlugin(form);
   if ("error" in parsed) return parsed;
+  const servers = ids(form, "servers");
+  if (!canDeployTo(user.ability, servers)) return DENIED;
   await audit(user, "plugin.add", parsed.plugin.ref);
-  await store.addPlugin({ ...parsed.plugin, auto_update: form.get("auto_update") === "on" }, ids(form, "servers"));
+  await store.addPlugin({ ...parsed.plugin, auto_update: form.get("auto_update") === "on" }, servers);
   refreshAll();
   return { ok: `${parsed.plugin.ref} hinzugefügt. Die Version erscheint nach der ersten Prüfung.` };
 }
 
 export async function editPlugin(id: number, _previous: FormState, form: FormData): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorize("managePlugins");
+  if (!user) return DENIED;
+  if (!canDeployTo(user.ability, await assignedServers(id))) return DENIED;
   const parsed = parsePlugin(form);
   if ("error" in parsed) return parsed;
   try {
@@ -248,6 +268,8 @@ export async function editPlugin(id: number, _previous: FormState, form: FormDat
 /** Rollt die neueste Version sofort überall aus, ohne Stufen, Wartungsfenster und Auto-Update. */
 export async function updatePluginNow(id: number, _previous: FormState): Promise<FormState> {
   const user = await requireUser();
+  const targets = await assignedServers(id);
+  if (!targets.length || !canDeployTo(user.ability, targets)) return DENIED;
   const plugin = await findPlugin(id);
   if (!plugin) return { error: PLUGIN_GONE };
   await audit(user, "plugin.update", pluginLabel(plugin));
@@ -257,17 +279,27 @@ export async function updatePluginNow(id: number, _previous: FormState): Promise
 }
 
 export async function savePluginServers(id: number, _previous: FormState, form: FormData): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorize("managePlugins");
+  if (!user) return DENIED;
   const plugin = await findPlugin(id);
   if (!plugin) return { error: PLUGIN_GONE };
+  const before = await assignedServers(id);
+  // Server ohne Recht zum Installieren stehen nicht im Dialog und behalten ihre Zuordnung
+  const hidden = before.filter((entry) => !user.ability.canOn("deploy", entry));
+  const after = [...new Set([...hidden, ...ids(form, "servers")])];
+  // Nur Änderungen brauchen das Recht, andere Zuordnungen bleiben unberührt
+  const changed = [...before.filter((entry) => !after.includes(entry)), ...after.filter((entry) => !before.includes(entry))];
+  if (!canDeployTo(user.ability, changed)) return DENIED;
   await audit(user, "plugin.edit", `${pluginLabel(plugin)}, Server geändert`);
-  await store.setPluginServers(id, ids(form, "servers"));
+  await store.setPluginServers(id, after);
   refreshAll();
   return { ok: "Server gespeichert." };
 }
 
 export async function toggleAutoUpdate(id: number, enabled: boolean, _previous: FormState): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorize("managePlugins");
+  if (!user) return DENIED;
+  if (!canDeployTo(user.ability, await assignedServers(id))) return DENIED;
   const plugin = await findPlugin(id);
   if (!plugin) return { error: PLUGIN_GONE };
   await audit(user, "plugin.edit", `${pluginLabel(plugin)}, Auto-Update ${enabled ? "an" : "aus"}`);
@@ -277,7 +309,8 @@ export async function toggleAutoUpdate(id: number, enabled: boolean, _previous: 
 }
 
 export async function removePlugin(id: number, _previous: FormState): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorize("managePlugins");
+  if (!user) return DENIED;
   const plugin = await findPlugin(id);
   if (!plugin) return { error: PLUGIN_GONE };
   await audit(user, "plugin.remove", pluginLabel(plugin));
@@ -287,7 +320,8 @@ export async function removePlugin(id: number, _previous: FormState): Promise<Fo
 }
 
 export async function checkUpdates(_previous: FormState): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorize("managePlugins");
+  if (!user) return DENIED;
   await audit(user, "plugin.update", "Alle Plugins");
   const created = await enqueueUpdateCheck();
   refreshAll();

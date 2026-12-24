@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { FormState } from "@/app/actions";
 import { Check, TriangleAlert, X } from "./icons";
 
@@ -29,6 +29,7 @@ export function useResultToast() {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<{ id: number; tone: ToastTone; text: string }[]>([]);
   const nextId = useRef(0);
+  const stack = useRef<HTMLDivElement>(null);
   const dismiss = (id: number) => setToasts((current) => current.filter((toast) => toast.id !== id));
 
   const show = useCallback<Show>((tone, text) => {
@@ -37,10 +38,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setTimeout(() => dismiss(id), VISIBLE_MS[tone]);
   }, []);
 
+  // Als Popover liegen Meldungen auch über einem offenen Dialog. Erneutes Zeigen holt sie wieder nach oben.
+  useEffect(() => {
+    stack.current?.hidePopover();
+    if (toasts.length) stack.current?.showPopover();
+  }, [toasts]);
+
   return (
     <ToastContext value={show}>
       {children}
-      <div className="toasts" role="status" aria-live="polite">
+      <div ref={stack} popover="manual" className="toasts" role="status" aria-live="polite">
         {toasts.map((toast) => (
           <div key={toast.id} className={`toast toast-${toast.tone}`}>
             {toast.tone === "success" ? <Check size={16} /> : <TriangleAlert size={16} />}

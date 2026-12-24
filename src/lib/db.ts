@@ -313,15 +313,28 @@ export async function logDeployment(entry: Omit<DeploymentRow, "id" | "created_a
   );
 }
 
+/** IDs der sichtbaren Server, null bedeutet ohne Einschränkung. */
+export type Scope = number[] | null;
+
+function inScope(column: string, scope: Scope): { sql: string; params: Param[] } {
+  if (scope === null) return { sql: "TRUE", params: [] };
+  if (!scope.length) return { sql: "FALSE", params: [] };
+  return { sql: `${column} IN (${scope.map(() => "?").join(", ")})`, params: scope };
+}
+
 export interface DeploymentFilter {
+  /** Absichtlich Pflicht, damit die Einschränkung nirgends vergessen wird. */
+  scope: Scope;
   serverId?: number;
   status?: DeploymentRow["status"];
   search?: string;
+  plugin?: string;
 }
 
 function deploymentWhere(filter: DeploymentFilter): { sql: string; params: Param[] } {
-  const parts: string[] = [];
-  const params: Param[] = [];
+  const scope = inScope("server_id", filter.scope);
+  const parts: string[] = [scope.sql];
+  const params: Param[] = [...scope.params];
   if (filter.serverId) {
     parts.push("server_id = ?");
     params.push(filter.serverId);
@@ -330,14 +343,18 @@ function deploymentWhere(filter: DeploymentFilter): { sql: string; params: Param
     parts.push("status = ?");
     params.push(filter.status);
   }
+  if (filter.plugin) {
+    parts.push("plugin_name = ?");
+    params.push(filter.plugin);
+  }
   if (filter.search) {
     parts.push("LOCATE(?, plugin_name) > 0");
     params.push(filter.search);
   }
-  return { sql: parts.length ? `WHERE ${parts.join(" AND ")}` : "", params };
+  return { sql: `WHERE ${parts.join(" AND ")}`, params };
 }
 
-export function listDeployments(limit: number, offset = 0, filter: DeploymentFilter = {}): Promise<DeploymentRow[]> {
+export function listDeployments(filter: DeploymentFilter, limit: number, offset = 0): Promise<DeploymentRow[]> {
   const where = deploymentWhere(filter);
   return query<DeploymentRow>(`SELECT * FROM deployments ${where.sql} ORDER BY id DESC LIMIT ? OFFSET ?`, [
     ...where.params,
@@ -346,7 +363,7 @@ export function listDeployments(limit: number, offset = 0, filter: DeploymentFil
   ]);
 }
 
-export async function countDeployments(filter: DeploymentFilter = {}): Promise<number> {
+export async function countDeployments(filter: DeploymentFilter): Promise<number> {
   const where = deploymentWhere(filter);
   const [row] = await query<{ total: number }>(`SELECT COUNT(*) AS total FROM deployments ${where.sql}`, where.params);
   return Number(row.total);
@@ -485,25 +502,23 @@ export interface DashboardStats {
   updatesAvailable: number;
 }
 
-export async function dashboardStats(): Promise<DashboardStats> {
-  const [row] = await query<{
-    servers: number;
-    plugins: number;
-    auto_update: number;
-    deploys_today: number;
-    errors_24h: number;
-    last_check: string | null;
-    updates: number;
-  }>(
+export async function dashboardStats(scope: Scope): Promise<DashboardStats> {
+  const servers = inScope("id", scope);
+  const runs = inScope("server_id", scope);
+  const assigned = inScope("ps.server_id", scope);
+  const [row] = await query<Record<string, number> & { last_check: string | null }>(
     `SELECT
-       (SELECT COUNT(*) FROM servers WHERE kind = 'managed') AS servers,
-       (SELECT COUNT(*) FROM plugins) AS plugins,
-       (SELECT COUNT(*) FROM plugins WHERE auto_update = 1) AS auto_update,
-       (SELECT COUNT(*) FROM deployments WHERE status = 'success' AND created_at >= UTC_DATE()) AS deploys_today,
-       (SELECT COUNT(*) FROM deployments WHERE status = 'error' AND created_at >= UTC_TIMESTAMP() - INTERVAL 1 DAY) AS errors_24h,
+       (SELECT COUNT(*) FROM servers WHERE kind = 'managed' AND ${servers.sql}) AS servers,
+       (SELECT COUNT(DISTINCT p.id) FROM plugins p LEFT JOIN plugin_servers ps ON ps.plugin_id = p.id WHERE ${assigned.sql}) AS plugins,
+       (SELECT COUNT(DISTINCT p.id) FROM plugins p LEFT JOIN plugin_servers ps ON ps.plugin_id = p.id
+         WHERE p.auto_update = 1 AND ${assigned.sql}) AS auto_update,
+       (SELECT COUNT(*) FROM deployments WHERE status = 'success' AND created_at >= UTC_DATE() AND ${runs.sql}) AS deploys_today,
+       (SELECT COUNT(*) FROM deployments
+         WHERE status = 'error' AND created_at >= UTC_TIMESTAMP() - INTERVAL 1 DAY AND ${runs.sql}) AS errors_24h,
        (SELECT MAX(last_checked) FROM plugins) AS last_check,
        (SELECT COUNT(DISTINCT p.id) FROM plugins p JOIN plugin_servers ps ON ps.plugin_id = p.id
-         WHERE p.latest_version IS NOT NULL AND NOT (ps.installed_version <=> p.latest_version)) AS updates`,
+         WHERE p.latest_version IS NOT NULL AND NOT (ps.installed_version <=> p.latest_version) AND ${assigned.sql}) AS updates`,
+    [servers, assigned, assigned, runs, runs, assigned].flatMap((part) => part.params),
   );
   return {
     servers: Number(row.servers),
@@ -514,6 +529,29 @@ export async function dashboardStats(): Promise<DashboardStats> {
     lastCheck: row.last_check,
     updatesAvailable: Number(row.updates),
   };
+}
+
+export interface DailyActivity {
+  /** YYYY-MM-DD in UTC */
+  day: string;
+  success: number;
+  error: number;
+}
+
+/** Aktionen pro Tag, auch Tage ohne Aktion. Der letzte Eintrag ist heute. */
+export async function dailyActivity(scope: Scope, days: number): Promise<DailyActivity[]> {
+  const where = inScope("server_id", scope);
+  const rows = await query<{ day: string; success: number; error: number }>(
+    `SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS day, SUM(status = 'success') AS success, SUM(status = 'error') AS error
+     FROM deployments WHERE created_at >= UTC_DATE() - INTERVAL ? DAY AND ${where.sql} GROUP BY day`,
+    [days - 1, ...where.params],
+  );
+  const byDay = new Map(rows.map((row) => [row.day, row]));
+  return Array.from({ length: days }, (_, index) => {
+    const day = new Date(Date.now() - (days - 1 - index) * 86_400_000).toISOString().slice(0, 10);
+    const row = byDay.get(day);
+    return { day, success: Number(row?.success ?? 0), error: Number(row?.error ?? 0) };
+  });
 }
 
 export function pluginsWithErrors(): Promise<PluginRow[]> {

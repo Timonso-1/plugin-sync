@@ -1,6 +1,7 @@
 import mysql, { type Pool, type PoolConnection, type ResultSetHeader, type RowDataPacket } from "mysql2/promise";
 
 import { createHash } from "node:crypto";
+import { ACCESS_SCHEMA, seedRoles } from "./access-schema";
 import { MODULE_SCHEMA } from "./module-schema";
 
 /**
@@ -181,6 +182,8 @@ export function createPool(connectionLimit = 10): Pool {
     dateStrings: true,
     supportBigNumbers: true,
     bigNumberStrings: false,
+    // Objekte als Parameter würden sonst zu SQL wie `spalte` = wert
+    stringifyObjects: true,
   });
 }
 
@@ -196,7 +199,7 @@ async function migrate(): Promise<void> {
     const [[lock]] = await connection.query<RowDataPacket[]>("SELECT GET_LOCK(?, 30) AS ok", [lockName("migrate")]);
     if (Number(lock.ok) !== 1) throw new Error("Migration läuft bereits in einer anderen Instanz");
     try {
-      for (const statement of [...SCHEMA, ...JOB_SCHEMA, ...MODULE_SCHEMA]) await connection.query(statement);
+      for (const statement of [...SCHEMA, ...JOB_SCHEMA, ...MODULE_SCHEMA, ...ACCESS_SCHEMA]) await connection.query(statement);
       for (const [table, column, definition] of ADDED_COLUMNS) {
         const [found] = await connection.query<RowDataPacket[]>(
           `SELECT 1 FROM information_schema.COLUMNS
@@ -211,6 +214,7 @@ async function migrate(): Promise<void> {
          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'plugins' AND COLUMN_NAME = 'source' AND DATA_TYPE = 'enum'`,
       );
       if (enumSource.length) await connection.query("ALTER TABLE plugins MODIFY source VARCHAR(20) NOT NULL");
+      await seedRoles(connection);
     } finally {
       await connection.query("SELECT RELEASE_LOCK(?)", [lockName("migrate")]);
     }

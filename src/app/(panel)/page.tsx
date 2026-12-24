@@ -1,106 +1,101 @@
-import { History, Puzzle, Server, TriangleAlert } from "@/components/icons";
+import { ActivityChart } from "@/components/activity-chart";
+import { DeploymentTable } from "@/components/deployment-table";
+import { CircleCheck, Clock, Puzzle, RefreshCw, Server, TriangleAlert, Upload } from "@/components/icons";
+import { ServerState } from "@/components/server-state";
+import { StatCards } from "@/components/stat-cards";
 import Link from "next/link";
-import { Badge, Card, Empty, Stat, StatusBadge } from "@/components/ui";
-import { dashboardStats, listDeployments, listPlugins, listServers, pluginsWithErrors } from "@/lib/db";
+import { Card, Empty, PageHeader } from "@/components/ui";
+import {
+  dailyActivity,
+  dashboardStats,
+  listAssignments,
+  listDeployments,
+  listServers,
+  pluginsWithErrors,
+} from "@/lib/db";
+import { scopeFor, visiblePlugins } from "@/lib/scope";
 import { requireUser } from "@/lib/session";
-import { formatDateTime, formatRelative, formatToday } from "@/lib/util";
+import { formatRelative } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Dashboard" };
 
 export default async function DashboardPage() {
-  const user = await requireUser();
-  const firstName = (user.name ?? "").split(" ")[0];
+  const { ability, name } = await requireUser();
+  const servers = ability.filter("view", await listServers());
+  const scope = scopeFor(ability, servers);
 
-  const [stats, recent, failing, servers, plugins] = await Promise.all([
-    dashboardStats(),
-    listDeployments(8),
-    pluginsWithErrors(),
-    listServers(),
-    listPlugins(),
+  const [stats, activity, recent, failing] = await Promise.all([
+    dashboardStats(scope),
+    dailyActivity(scope, 30),
+    listDeployments({ scope }, 8),
+    Promise.all([pluginsWithErrors(), listAssignments()]).then(([plugins, assignments]) =>
+      visiblePlugins(ability, plugins, assignments),
+    ),
   ]);
 
   return (
-    <>
-      <div className="page-header welcome">
-        <div>
-          <h1>
-            <span className="muted">Willkommen zurück,</span> {firstName || "da"}
-          </h1>
-          <p className="muted">Was gerade auf deinen Servern läuft.</p>
-        </div>
-        <span className="date-label">{formatToday()}</span>
-      </div>
+    <div className="page">
+      <PageHeader
+        title={`Hallo ${name.split(" ")[0]}`}
+        subtitle="Was gerade auf deinen Servern läuft"
+        aside={
+          ability.canSomewhere("deploy") && (
+            <Link href="/deploy" className="btn btn-primary">
+              <Upload size={15} /> Plugins deployen
+            </Link>
+          )
+        }
+      />
 
-      <div className="stats">
-        <Stat label="Server" value={stats.servers} />
-        <Stat label="Plugins" value={stats.plugins} hint={`${stats.autoUpdate} mit Auto-Update`} />
-        <Stat
-          label="Updates offen"
-          value={stats.updatesAvailable}
-          tone={stats.updatesAvailable > 0 ? "warning" : undefined}
-        />
-        <Stat label="Deploys heute" value={stats.deploysToday} />
-        <Stat
-          label="Fehler (24 Std.)"
-          value={stats.errors24h}
-          tone={stats.errors24h > 0 ? "danger" : undefined}
-        />
-        <Stat label="Letzter Check" value={formatRelative(stats.lastCheck)} />
-      </div>
+      <StatCards
+        cards={[
+          { label: "Server", value: stats.servers, icon: <Server size={18} />, tone: "accent" },
+          { label: "Plugins", value: stats.plugins, hint: `${stats.autoUpdate} mit Auto-Update`, icon: <Puzzle size={18} />, tone: "info" },
+          {
+            label: "Updates offen",
+            value: stats.updatesAvailable,
+            icon: <RefreshCw size={18} />,
+            tone: stats.updatesAvailable > 0 ? "warning" : "neutral",
+          },
+          { label: "Deploys heute", value: stats.deploysToday, icon: <CircleCheck size={18} />, tone: "success" },
+          {
+            label: "Fehler in 24 Stunden",
+            value: stats.errors24h,
+            icon: <TriangleAlert size={18} />,
+            tone: stats.errors24h > 0 ? "danger" : "neutral",
+          },
+          { label: "Letzter Update-Check", value: formatRelative(stats.lastCheck), icon: <Clock size={18} /> },
+        ]}
+      />
+
+      <ActivityChart data={activity} />
 
       <div className="grid-main">
-        <div className="stack">
-          <Card
-            title="Letzte Deployments"
-            subtitle="Die neuesten Aktionen über alle Server"
-            action={
-              <Link href="/deployments" className="btn btn-ghost btn-sm">
-                Alle ansehen
-              </Link>
-            }
-            flush
-          >
-            {recent.length === 0 ? (
-              <Empty icon={<History size={20} />} title="Noch keine Deployments">
-                <Link href="/deploy">Jetzt Plugins deployen</Link>
-              </Empty>
-            ) : (
-              <ul className="list">
-                {recent.map((entry) => (
-                  <li key={entry.id} className="list-row">
-                    <div className="list-main">
-                      <div className="list-title">
-                        {entry.plugin_name}
-                        <StatusBadge status={entry.status} action={entry.action} />
-                        {entry.trigger === "auto" && <Badge tone="info">Auto</Badge>}
-                      </div>
-                      <div className="list-sub">
-                        {entry.version ?? "unbekannte Version"} · {entry.server_name}
-                        {entry.status === "error" && entry.message ? ` · ${entry.message}` : ""}
-                      </div>
-                    </div>
-                    <span className="list-meta">{formatDateTime(entry.created_at)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-        </div>
+        <Card
+          title="Letzte Aktionen"
+          action={
+            <Link href="/deployments" className="btn btn-ghost btn-sm">
+              Alle ansehen
+            </Link>
+          }
+          flush
+        >
+          <DeploymentTable entries={recent} />
+        </Card>
 
         <div className="stack">
           <Card title="Probleme" subtitle="Plugins mit Fehler beim letzten Check" flush>
             {failing.length === 0 ? (
-              <Empty title="Alles in Ordnung" />
+              <Empty icon={<CircleCheck size={20} />} title="Alles in Ordnung" />
             ) : (
               <ul className="list">
                 {failing.map((plugin) => (
                   <li key={plugin.id} className="list-row">
                     <div className="list-main">
-                      <div className="list-title">
-                        <TriangleAlert size={14} className="text-warning" />
+                      <Link href={`/plugins/${plugin.id}`} className="list-title">
                         {plugin.name ?? plugin.ref}
-                      </div>
+                      </Link>
                       <div className="list-sub text-danger">{plugin.last_error}</div>
                     </div>
                   </li>
@@ -109,54 +104,19 @@ export default async function DashboardPage() {
             )}
           </Card>
 
-          <Card
-            title="Server"
-            action={
-              <Link href="/servers" className="btn btn-ghost btn-sm">
-                Verwalten
-              </Link>
-            }
-            flush
-          >
+          <Card title="Server" flush>
             {servers.length === 0 ? (
               <Empty icon={<Server size={20} />} title="Keine Server">
-                <Link href="/servers">Server hinzufügen</Link>
+                <Link href="/servers">Zu den Servern</Link>
               </Empty>
             ) : (
               <ul className="list">
                 {servers.map((server) => (
                   <li key={server.id} className="list-row">
-                    <div className="list-main">
-                      <div className="list-title">{server.name}</div>
-                    </div>
-                    <span className="list-meta mono">{server.pelican_id}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-
-          <Card
-            title="Plugins"
-            action={
-              <Link href="/plugins" className="btn btn-ghost btn-sm">
-                Verwalten
-              </Link>
-            }
-            flush
-          >
-            {plugins.length === 0 ? (
-              <Empty icon={<Puzzle size={20} />} title="Keine Plugins">
-                <Link href="/plugins">Plugin hinzufügen</Link>
-              </Empty>
-            ) : (
-              <ul className="list">
-                {plugins.slice(0, 8).map((plugin) => (
-                  <li key={plugin.id} className="list-row">
-                    <div className="list-main">
-                      <div className="list-title">{plugin.name ?? plugin.ref}</div>
-                    </div>
-                    <span className="list-meta mono">{plugin.current_version ?? "-"}</span>
+                    <Link href={`/servers/${server.id}`} className="list-title">
+                      {server.name}
+                    </Link>
+                    <ServerState pelicanId={server.pelican_id} />
                   </li>
                 ))}
               </ul>
@@ -164,6 +124,6 @@ export default async function DashboardPage() {
           </Card>
         </div>
       </div>
-    </>
+    </div>
   );
 }

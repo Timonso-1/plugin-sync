@@ -10,7 +10,7 @@ import { MAX_UPLOAD_BYTES } from "@/lib/limits";
 import { formatBytes } from "@/lib/util";
 import { upload } from "./upload";
 
-export default function DeployForm({ servers }: { servers: { id: number; name: string }[] }) {
+export default function DeployForm({ servers, only }: { servers: { id: number; name: string }[]; only?: number }) {
   const router = useRouter();
   const toast = useToast();
   const [state, setState] = useState<DeployState>(null);
@@ -18,7 +18,9 @@ export default function DeployForm({ servers }: { servers: { id: number; name: s
   const [progress, setProgress] = useState<number | null>(null);
   const pending = progress !== null;
   const [files, setFiles] = useState<File[]>([]);
-  const [selected, setSelected] = useState<Set<number>>(new Set(servers.map((server) => server.id)));
+  const [selected, setSelected] = useState<Set<number>>(
+    new Set(only ? [only] : servers.map((server) => server.id)),
+  );
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 

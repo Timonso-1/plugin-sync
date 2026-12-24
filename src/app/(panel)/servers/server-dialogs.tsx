@@ -39,9 +39,10 @@ export function EditServerDialog({ server }: { server: ServerRow }) {
     <FormDialog
       trigger={
         <>
-          <Pencil size={13} /> Bearbeiten
+          <Pencil size={14} /> Bearbeiten
         </>
       }
+      triggerVariant="menu"
       title={`${server.name} bearbeiten`}
       size="lg"
       action={editServer.bind(null, server.id)}

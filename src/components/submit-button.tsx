@@ -12,16 +12,23 @@ export function SubmitButton({
   size,
   confirm,
   title,
+  danger,
+  busy = false,
 }: {
   children: ReactNode;
   pendingLabel?: ReactNode;
-  variant?: "primary" | "secondary" | "ghost" | "danger";
+  variant?: "primary" | "secondary" | "ghost" | "danger" | "menu";
   size?: "sm";
   /** Fragt vor dem Absenden in einem Dialog nach. */
   confirm?: Confirm;
   title?: string;
+  /** Hebt einen Menüeintrag rot hervor. */
+  danger?: boolean;
+  /** Für Formulare mit onSubmit, von denen useFormStatus nichts mitbekommt. */
+  busy?: boolean;
 }) {
-  const { pending } = useFormStatus();
+  const status = useFormStatus();
+  const pending = status.pending || busy;
   const [asking, setAsking] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
 
@@ -34,7 +41,7 @@ export function SubmitButton({
         aria-label={title}
         aria-haspopup={confirm ? "dialog" : undefined}
         disabled={pending}
-        className={`btn btn-${variant}${size ? ` btn-${size}` : ""}`}
+        className={`btn btn-${variant}${size ? ` btn-${size}` : ""}${danger ? " is-danger" : ""}`}
         onClick={confirm ? () => ref.current?.form?.reportValidity() && setAsking(true) : undefined}
       >
         {pending && <LoaderCircle size={14} className="spin" />}

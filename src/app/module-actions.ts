@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { audit } from "@/lib/audit";
 import { getServer, listServers } from "@/lib/db";
-import { requireUser } from "@/lib/session";
+import { authorize, authorizeOn, DENIED } from "@/lib/session";
 import { safeJarName } from "@/lib/util";
 import { getModuleConfig, saveModuleConfig } from "@/modules/config";
 import { parsePrForm } from "@/modules/pr-server/form";
@@ -21,7 +21,8 @@ const DISABLED = { error: "Das Modul ist abgeschaltet." };
 // --- Einstellungen ---
 
 export async function saveUpdaterSettings(_previous: FormState, form: FormData): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorize("manageSettings");
+  if (!user) return DENIED;
   await audit(user, "settings.updater", form.get("enabled") === "on" ? "eingeschaltet" : "ausgeschaltet");
   await saveModuleConfig("server-updater", {
     enabled: form.get("enabled") === "on",
@@ -32,7 +33,8 @@ export async function saveUpdaterSettings(_previous: FormState, form: FormData):
 }
 
 export async function savePrSettings(_previous: FormState, form: FormData): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorize("manageSettings");
+  if (!user) return DENIED;
   const result = await parsePrForm(form, await getModuleConfig("pr-server"));
   if ("error" in result) return { error: result.error };
   if (result.value.enabled) {
@@ -49,7 +51,8 @@ export async function savePrSettings(_previous: FormState, form: FormData): Prom
 // --- Server-Software ---
 
 export async function configureSoftware(serverId: number, _previous: FormState, form: FormData): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorizeOn("software", serverId);
+  if (!user) return DENIED;
   const server = (await listServers()).find((entry) => entry.id === serverId);
   if (!server) return { error: "Server nicht gefunden." };
   if ((await getSoftware(serverId))?.pending) return { error: "Auf diesem Server läuft gerade ein Update." };
@@ -71,7 +74,8 @@ export async function configureSoftware(serverId: number, _previous: FormState, 
 }
 
 export async function checkSoftwareNow(_previous: FormState): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorizeOn("software", "*");
+  if (!user) return DENIED;
   if (!(await getModuleConfig("server-updater")).enabled) return DISABLED;
   await audit(user, "software.update", "Prüfung aller Server");
   const created = await enqueueSoftwareCheck();
@@ -80,7 +84,8 @@ export async function checkSoftwareNow(_previous: FormState): Promise<FormState>
 }
 
 export async function updateSoftwareNow(serverId: number, _previous: FormState, form: FormData): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorizeOn("software", serverId);
+  if (!user) return DENIED;
   if (!(await getModuleConfig("server-updater")).enabled) return DISABLED;
   const [server, row] = await Promise.all([getServer(serverId), getSoftware(serverId)]);
   const version = text(form, "version");
@@ -95,7 +100,8 @@ export async function updateSoftwareNow(serverId: number, _previous: FormState, 
 // --- PR-Testserver ---
 
 export async function deletePrServer(id: number, _previous: FormState): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorize("managePrServers");
+  if (!user) return DENIED;
   const row = await getPrServer(id);
   if (!row || row.status === "deleted") return { error: "Gibt es nicht mehr." };
   await audit(user, "pr.delete", `${row.repo}#${row.pr_number}`);
@@ -105,7 +111,8 @@ export async function deletePrServer(id: number, _previous: FormState): Promise<
 }
 
 export async function redeployPrServer(id: number, _previous: FormState): Promise<FormState> {
-  const user = await requireUser();
+  const user = await authorize("managePrServers");
+  if (!user) return DENIED;
   if (!(await getModuleConfig("pr-server")).enabled) return DISABLED;
   const row = await getPrServer(id);
   if (!row) return { error: "Gibt es nicht mehr." };

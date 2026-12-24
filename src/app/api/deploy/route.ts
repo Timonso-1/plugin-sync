@@ -1,5 +1,4 @@
 import { revalidatePath } from "next/cache";
-import { auth } from "@/auth";
 import type { DeployState } from "@/app/actions";
 import { audit } from "@/lib/audit";
 import { listServers } from "@/lib/db";
@@ -7,6 +6,7 @@ import { deployToServers, type JarPackage } from "@/lib/deploy";
 import { readPluginMeta } from "@/lib/jar";
 import { MAX_UPLOAD_BYTES } from "@/lib/limits";
 import { isSameOrigin } from "@/lib/request";
+import { currentUser, DENIED } from "@/lib/session";
 import { errorMessage, formatBytes, safeJarName } from "@/lib/util";
 
 export const dynamic = "force-dynamic";
@@ -19,8 +19,9 @@ const reply = (state: NonNullable<DeployState>, status = 200) => Response.json(s
  */
 export async function POST(request: Request) {
   if (!isSameOrigin(request)) return reply({ error: "Anfrage von einer fremden Seite abgelehnt." }, 403);
-  const user = (await auth())?.user;
+  const user = await currentUser();
   if (!user) return reply({ error: "Deine Sitzung ist abgelaufen, bitte neu anmelden." }, 401);
+  if (!user.ability.canSomewhere("deploy")) return reply(DENIED, 403);
 
   const length = Number(request.headers.get("content-length"));
   if (!length) return reply({ error: "Die Größe des Uploads fehlt." }, 411);
@@ -36,6 +37,8 @@ export async function POST(request: Request) {
     const wanted = new Set(form.getAll("servers").map(Number));
     const servers = (await listServers()).filter((server) => wanted.has(server.id));
     if (!servers.length) return reply({ error: "Kein Server ausgewählt." }, 400);
+
+    if (servers.some((server) => !user.ability.canOn("deploy", server.id))) return reply(DENIED, 403);
 
     const plugins = jars.list.map(({ meta }) => `${meta.name} ${meta.version ?? ""}`.trim()).join(", ");
     await audit(user, "deploy.upload", `${plugins} auf ${servers.map((server) => server.name).join(", ")}`);
