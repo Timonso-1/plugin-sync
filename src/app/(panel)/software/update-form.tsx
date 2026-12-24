@@ -1,9 +1,10 @@
 "use client";
 
-import { useActionState, useState } from "react";
-import type { FormState } from "@/app/actions";
+import { useState } from "react";
 import { updateSoftwareNow } from "@/app/module-actions";
+import type { Confirm } from "@/components/confirm-dialog";
 import { SubmitButton } from "@/components/submit-button";
+import { useResultToast } from "@/components/toast";
 
 export default function UpdateForm({
   serverId,
@@ -16,14 +17,42 @@ export default function UpdateForm({
   current: string | null;
   versions: string[];
 }) {
-  const [state, action] = useActionState<FormState, FormData>(updateSoftwareNow.bind(null, serverId), null);
+  const show = useResultToast();
   const [version, setVersion] = useState(current ?? "");
   const isChange = version !== current;
   const options = current && !versions.includes(current) ? [current, ...versions] : versions;
 
+  const confirm: Confirm = isChange
+    ? {
+        title: `${serverName} auf ${version} umstellen?`,
+        text: (
+          <>
+            <p>Das ist ein Versionswechsel, die Welt wird dabei umgewandelt.</p>
+            <p>
+              Vorher wird ein Backup erstellt. Scheitert der Start, löscht Pelican alle Dateien des Servers und spielt
+              dieses Backup zurück.
+            </p>
+          </>
+        ),
+        label: "Version wechseln",
+        danger: true,
+        typeToConfirm: serverName,
+      }
+    : {
+        title: `${serverName} aktualisieren?`,
+        text: `Installiert den neuesten Build von ${version}. Vorher wird ein Backup erstellt, danach startet der Server neu.`,
+        label: "Installieren",
+      };
+
   return (
-    <form action={action} className="chip-form software-update">
-      <select name="version" value={version} onChange={(event) => setVersion(event.target.value)} aria-label="Version">
+    <form action={async (form) => show(await updateSoftwareNow(serverId, null, form))} className="chip-form">
+      <select
+        name="version"
+        required
+        value={version}
+        onChange={(event) => setVersion(event.target.value)}
+        aria-label={`Version für ${serverName}`}
+      >
         {!current && <option value="">Version wählen</option>}
         {options.map((entry) => (
           <option key={entry} value={entry}>
@@ -32,18 +61,9 @@ export default function UpdateForm({
           </option>
         ))}
       </select>
-      <SubmitButton
-        size="sm"
-        variant="secondary"
-        confirm={
-          isChange
-            ? `${serverName} auf ${version} umstellen? Das ist ein Versionswechsel, die Welt wird dabei umgewandelt. Scheitert der Start, werden alle Dateien aus dem vorher erstellten Backup wiederhergestellt.`
-            : `${serverName} auf den neuesten Build von ${version} bringen? Vorher wird ein Backup erstellt, danach startet der Server neu.`
-        }
-      >
+      <SubmitButton size="sm" variant="secondary" confirm={confirm}>
         {isChange ? "Version wechseln" : "Neuesten Build installieren"}
       </SubmitButton>
-      {state && <span className={state.error ? "text-danger small" : "muted small"}>{state.error ?? state.ok}</span>}
     </form>
   );
 }

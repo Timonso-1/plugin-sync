@@ -2,14 +2,12 @@ import { Plus, RotateCw, Server, Trash2 } from "@/components/icons";
 import { Suspense } from "react";
 import { importServer, removeServer, restartServer } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
-import { SubmitButton } from "@/components/submit-button";
 import { Alert, Badge, Card, Empty, PageHeader } from "@/components/ui";
 import { listServers } from "@/lib/db";
 import { listPelicanServers, serverStatus, type PelicanServer } from "@/lib/pelican";
 import { requireUser } from "@/lib/session";
 import { errorMessage } from "@/lib/util";
-import AddServerForm from "./add-server-form";
-import EditServerForm from "./edit-server-form";
+import { AddServerDialog, EditServerDialog } from "./server-dialogs";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Server" };
@@ -30,13 +28,19 @@ export default async function ServersPage() {
 
   return (
     <>
-      <PageHeader title="Server" subtitle="Zielserver aus deinem Pelican-Panel" />
+      <PageHeader title="Server" subtitle="Zielserver aus deinem Pelican-Panel" aside={<AddServerDialog />} />
 
-      <div className="grid-main">
+      {remoteError && (
+        <div className="page-body">
+          <Alert tone="danger">Pelican nicht erreichbar: {remoteError}</Alert>
+        </div>
+      )}
+
+      <div className={available.length > 0 ? "grid-main" : "stack page-body"}>
         <Card title="Angelegte Server" subtitle={`${servers.length} Server`} flush>
           {servers.length === 0 ? (
             <Empty icon={<Server size={20} />} title="Noch keine Server">
-              Übernimm sie rechts direkt aus Pelican.
+              {available.length > 0 ? "Übernimm sie direkt aus Pelican." : "Dein API-Key sieht noch keinen Server."}
             </Empty>
           ) : (
             <ul className="list">
@@ -63,58 +67,53 @@ export default async function ServersPage() {
                         action={restartServer.bind(null, server.id)}
                         variant="secondary"
                         pendingLabel="Starte neu..."
-                        confirm={`${server.name} jetzt neu starten?`}
+                        confirm={{
+                          title: `${server.name} neu starten?`,
+                          text: "Wer gerade online ist, fliegt vom Server.",
+                          label: "Neu starten",
+                        }}
                       >
                         <RotateCw size={13} /> Neustart
                       </ActionButton>
-                      <form action={removeServer.bind(null, server.id)}>
-                        <SubmitButton
-                          variant="ghost"
-                          size="sm"
-                          title={`${server.name} entfernen`}
-                          confirm={`${server.name} aus PluginSync entfernen? Auf dem Server selbst wird nichts gelöscht. Backups bleiben dort liegen, lassen sich hier aber nicht mehr zurückspielen.`}
-                        >
-                          <Trash2 size={14} />
-                        </SubmitButton>
-                      </form>
+                      <EditServerDialog server={server} />
+                      <ActionButton
+                        action={removeServer.bind(null, server.id)}
+                        variant="ghost"
+                        title={`${server.name} entfernen`}
+                        confirm={{
+                          title: `${server.name} aus PluginSync entfernen?`,
+                          text: "Auf dem Server selbst wird nichts gelöscht. Backups bleiben dort liegen, lassen sich hier aber nicht mehr zurückspielen.",
+                          label: "Entfernen",
+                          danger: true,
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </ActionButton>
                     </div>
                   </div>
-                  <EditServerForm server={server} />
                 </li>
               ))}
             </ul>
           )}
         </Card>
 
-        <div className="stack">
+        {available.length > 0 && (
           <Card title="Aus Pelican übernehmen" subtitle="Server, auf die dein API-Key Zugriff hat" flush>
-            {remoteError ? (
-              <div className="card-pad">
-                <Alert tone="danger">Pelican nicht erreichbar: {remoteError}</Alert>
-              </div>
-            ) : available.length === 0 ? (
-              <Empty title="Alles übernommen">Alle Server deines API-Keys sind angelegt.</Empty>
-            ) : (
-              <ul className="list">
-                {available.map((server) => (
-                  <li key={server.identifier} className="list-row">
-                    <div className="list-main">
-                      <div className="list-title">{server.name}</div>
-                      <div className="list-sub mono">{server.identifier}</div>
-                    </div>
-                    <form action={importServer.bind(null, server.name, server.identifier)}>
-                      <SubmitButton variant="secondary" size="sm">
-                        <Plus size={14} /> Übernehmen
-                      </SubmitButton>
-                    </form>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <ul className="list">
+              {available.map((server) => (
+                <li key={server.identifier} className="list-row">
+                  <div className="list-main">
+                    <div className="list-title">{server.name}</div>
+                    <div className="list-sub mono">{server.identifier}</div>
+                  </div>
+                  <ActionButton action={importServer.bind(null, server.identifier)} variant="secondary">
+                    <Plus size={14} /> Übernehmen
+                  </ActionButton>
+                </li>
+              ))}
+            </ul>
           </Card>
-
-          <AddServerForm />
-        </div>
+        )}
       </div>
     </>
   );

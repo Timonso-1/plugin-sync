@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { Boxes, Cpu, GitPullRequest, History, LayoutDashboard, ListChecks, Puzzle, Server, Settings, Upload } from "./icons";
+import { Boxes, Cpu, GitPullRequest, History, LayoutDashboard, ListChecks, Puzzle, ScrollText, Server, Settings, Upload } from "./icons";
 
 export interface NavItem {
   href: string;
@@ -32,6 +32,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/deployments", label: "Verlauf", icon: History },
       { href: "/jobs", label: "Aufgaben", icon: ListChecks },
+      { href: "/audit", label: "Protokoll", icon: ScrollText },
       { href: "/settings", label: "Einstellungen", icon: Settings },
     ],
   },

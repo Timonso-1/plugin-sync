@@ -26,6 +26,7 @@ export {
   Puzzle,
   RefreshCw,
   RotateCw,
+  ScrollText,
   Server,
   Settings,
   Trash2,

@@ -1,44 +1,39 @@
 "use client";
 
-import { useActionState } from "react";
-import type { FormState } from "@/app/actions";
 import { configureSoftware } from "@/app/module-actions";
+import { Field, Toggle } from "@/components/fields";
+import { FormDialog } from "@/components/form-dialog";
 import { Pencil } from "@/components/icons";
-import { SubmitButton } from "@/components/submit-button";
-import { Alert } from "@/components/ui";
 
-export default function SoftwareForm(props: { serverId: number; project: string; jarName: string; autoUpdate: boolean }) {
-  const [state, action] = useActionState<FormState, FormData>(configureSoftware.bind(null, props.serverId), null);
+export default function SoftwareForm(props: {
+  serverId: number;
+  serverName: string;
+  project: string;
+  jarName: string;
+  autoUpdate: boolean;
+}) {
   return (
-    <details className="edit">
-      <summary>
-        <Pencil size={13} /> Einrichten
-      </summary>
-      <form action={action} className="form edit-body">
-        <div className="field-pair">
-          <label className="field">
-            <span>Software</span>
-            <select key={props.project} name="project" defaultValue={props.project}>
-              <option value="">Nicht überwachen</option>
-              <option value="paper">Paper</option>
-              <option value="velocity">Velocity</option>
-            </select>
-          </label>
-          <label className="field">
-            <span>JAR im Hauptordner</span>
-            <input name="jar_name" defaultValue={props.jarName} className="mono" />
-          </label>
-        </div>
-        <label className="switch-row">
-          <input type="checkbox" name="auto_update" defaultChecked={props.autoUpdate} className="switch" />
-          <span>Neue Builds derselben Version automatisch installieren</span>
-        </label>
-        {state?.error && <Alert tone="danger">{state.error}</Alert>}
-        {state?.ok && <Alert tone="success">{state.ok}</Alert>}
-        <SubmitButton size="sm" pendingLabel="Speichere...">
-          Speichern
-        </SubmitButton>
-      </form>
-    </details>
+    <FormDialog
+      trigger={
+        <>
+          <Pencil size={13} /> Einrichten
+        </>
+      }
+      title={`Server-Software von ${props.serverName}`}
+      action={configureSoftware.bind(null, props.serverId)}
+    >
+      <label className="field">
+        <span>Software</span>
+        <select name="project" defaultValue={props.project}>
+          <option value="">Nicht überwachen</option>
+          <option value="paper">Paper</option>
+          <option value="velocity">Velocity</option>
+        </select>
+      </label>
+      <Field label="JAR im Hauptordner" name="jar_name" defaultValue={props.jarName} className="mono" />
+      <Toggle name="auto_update" checked={props.autoUpdate}>
+        Neue Builds derselben Version automatisch installieren
+      </Toggle>
+    </FormDialog>
   );
 }

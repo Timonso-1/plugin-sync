@@ -1,7 +1,7 @@
 import { History, Undo2 } from "@/components/icons";
-import Link from "next/link";
 import { rollbackBackup } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
+import { Pager } from "@/components/pager";
 import { Badge, Card, Empty, PageHeader, StatusBadge } from "@/components/ui";
 import { countDeployments, listBackups, listDeployments, listServers, type DeploymentFilter } from "@/lib/db";
 import { requireUser } from "@/lib/session";
@@ -108,27 +108,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams: 
             </ul>
           )}
 
-          {pages > 1 && (
-            <nav className="pager" aria-label="Seiten">
-              {page > 1 ? (
-                <Link href={pageLink(page - 1)} className="btn btn-ghost btn-sm">
-                  Neuere
-                </Link>
-              ) : (
-                <span />
-              )}
-              <span className="muted small">
-                Seite {page} von {pages}
-              </span>
-              {page < pages ? (
-                <Link href={pageLink(page + 1)} className="btn btn-ghost btn-sm">
-                  Ältere
-                </Link>
-              ) : (
-                <span />
-              )}
-            </nav>
-          )}
+          <Pager page={page} pages={pages} href={pageLink} />
         </Card>
 
         <Card title="Rollback" subtitle="Ersetzte Versionen, die noch auf dem Server liegen" flush>
@@ -153,7 +133,11 @@ export default async function DeploymentsPage({ searchParams }: { searchParams: 
                       action={rollbackBackup.bind(null, backup.id)}
                       variant="secondary"
                       pendingLabel="Setze zurück..."
-                      confirm={`${backup.plugin_name} auf ${server} auf ${version} zurücksetzen?`}
+                      confirm={{
+                        title: `${backup.plugin_name} zurücksetzen?`,
+                        text: `Auf ${server} kommt Version ${version} zurück. Die jetzige Version wird dabei gesichert. Der Server startet neu, sofern das dort eingeschaltet ist.`,
+                        label: "Zurücksetzen",
+                      }}
                     >
                       <Undo2 size={13} /> Zurücksetzen
                     </ActionButton>

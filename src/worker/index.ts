@@ -1,5 +1,6 @@
 import type { RowDataPacket } from "mysql2/promise";
 import { createPool, lockName, ready } from "../lib/database";
+import { reportEnvProblems } from "../lib/env";
 import { recoverJobs } from "../lib/jobs";
 import { sleep } from "../lib/timing";
 import { errorMessage } from "../lib/util";
@@ -21,6 +22,7 @@ async function becomeActive() {
 }
 
 async function main() {
+  reportEnvProblems("worker");
   // Beim ersten Start ist die Datenbank oft noch nicht bereit
   for (;;) {
     try {
