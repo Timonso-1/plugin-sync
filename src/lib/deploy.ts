@@ -1,19 +1,30 @@
 import {
   addBackup,
+  clearRestartFlag,
   deleteBackup,
+  deleteStartCheck,
   getBackup,
   getServer,
   listBackups,
+  listStartChecks,
   logDeployment,
   markRolledBack,
+  saveStartCheck,
+  unassignByName,
   type BackupRow,
+  type DeploymentRow,
   type ServerRow,
 } from "./db";
-import { joinPath, listJars, readInstalled, type InstalledJar } from "./inventory";
+import { readInstalled, type InstalledJar } from "./inventory";
 import type { PluginMeta } from "./jar";
-import { withLock } from "./lock";
-import { deleteFiles, listFiles, moveFiles, power, serverState, uploadFile } from "./pelican";
-import { errorMessage } from "./util";
+import { enqueue } from "./jobs";
+import { serverLock, withLock } from "./lock";
+import { deleteFiles, power, serverStatus, uploadFile } from "./pelican";
+import { backupPath, deleteBackupFiles, fromBackup, listBackupFiles, swapFiles, type Swap } from "./swap";
+import { startTimeoutMs } from "./timing";
+import { errorMessage, parseDbDate } from "./util";
+
+export { BACKUP_DIR } from "./swap";
 
 export interface JarPackage {
   meta: PluginMeta;
@@ -34,6 +45,8 @@ export interface ServerResult {
   server: string;
   outcomes: PluginOutcome[];
   restarted: boolean;
+  /** Der Worker prüft jetzt, ob der Server sauber startet. */
+  checking?: boolean;
   error?: string;
   /** Hinweis ohne Fehler, z. B. dass der Server offline ist und deshalb nicht neu gestartet wurde. */
   notice?: string;
@@ -41,61 +54,101 @@ export interface ServerResult {
 
 export interface DeployOptions {
   restart: boolean;
-  trigger: "manual" | "auto";
+  trigger: DeploymentRow["trigger"];
+  /** false schaltet Startprüfung und automatischen Rollback ab, z. B. auf PR-Testservern. */
+  startCheck?: boolean;
 }
-
-/** Liegt außerhalb des Plugin-Ordners, damit Paper und Velocity die Dateien nicht laden. */
-export const BACKUP_DIR = ".pluginsync-backups";
 
 function backupLimit(): number {
   const value = Number(process.env.BACKUPS_PER_PLUGIN ?? 3);
   return Number.isInteger(value) && value >= 1 ? value : 3;
 }
 
-const relative = (path: string) => path.replace(/^\/+/, "");
-const pluginPath = (server: ServerRow, name: string) => relative(joinPath(server.plugin_dir, name));
-const backupPath = (name: string) => `${BACKUP_DIR}/${name}`;
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+/** JARs ohne lesbare Beschreibung laufen unter ihrem Dateinamen. */
+export const jarLabel = (entry: InstalledJar) => entry.meta?.name ?? entry.file.name;
 
-let backupCounter = 0;
-/** Eindeutig und kurz genug für die üblichen 255 Zeichen eines Dateinamens. */
-function backupNameFor(fileName: string): string {
-  backupCounter = (backupCounter + 1) % 1000;
-  return `${Date.now()}-${String(backupCounter).padStart(3, "0")}-${fileName.slice(-200)}`;
+type LogEntry = Pick<DeploymentRow, "plugin_name" | "version" | "file_name" | "status" | "message" | "trigger" | "action"> & {
+  removed: string[];
+};
+
+async function writeLog(server: ServerRow, entry: LogEntry): Promise<void> {
+  await logDeployment({
+    ...entry,
+    server_id: server.id,
+    server_name: server.name,
+    removed: entry.removed.length ? entry.removed.join(", ") : null,
+  }).catch((error) => console.error("[deploy] Verlauf konnte nicht gespeichert werden:", error));
 }
+
+/** Während ein Neustart geprüft wird, würde ein zweiter Austausch das Ergebnis verfälschen. */
+export async function isStartCheckRunning(serverId: number): Promise<boolean> {
+  const limit = Date.now() - startTimeoutMs() - 5 * 60_000;
+  return (await listStartChecks(serverId)).some((row) => row.restarted && parseDbDate(row.created_at).getTime() > limit);
+}
+
+const BUSY = "Die Startprüfung nach dem letzten Austausch läuft noch, bitte gleich erneut versuchen";
 
 export function deployToServers(servers: ServerRow[], jars: JarPackage[], options: DeployOptions): Promise<ServerResult[]> {
   return Promise.all(
-    servers.map((server) => withLock(`server:${server.pelican_id}`, () => deployToServer(server, jars, options))),
+    servers.map(async (server) => {
+      try {
+        return await withLock(serverLock(server.pelican_id), () => deployToServer(server, jars, options));
+      } catch (error) {
+        return failAll(server, jars, options, errorMessage(error));
+      }
+    }),
   );
 }
 
-async function deployToServer(server: ServerRow, jars: JarPackage[], options: DeployOptions): Promise<ServerResult> {
-  const result: ServerResult = { serverId: server.id, server: server.name, outcomes: [], restarted: false };
-
-  const record = async (jar: JarPackage, status: OutcomeStatus, extra: { removed?: string[]; message?: string } = {}) => {
-    result.outcomes.push({ plugin: jar.meta.name, status, message: extra.message });
-    await logDeployment({
-      server_id: server.id,
-      server_name: server.name,
+async function failAll(server: ServerRow, jars: JarPackage[], options: DeployOptions, error: string): Promise<ServerResult> {
+  for (const jar of jars) {
+    await writeLog(server, {
       plugin_name: jar.meta.name,
       version: jar.meta.version,
       file_name: jar.fileName,
-      removed: extra.removed?.length ? extra.removed.join(", ") : null,
-      status,
-      message: extra.message ?? null,
+      removed: [],
+      status: "error",
+      message: error,
       trigger: options.trigger,
-    }).catch((error) => console.error("[deploy] Verlauf konnte nicht gespeichert werden:", error));
-  };
+      action: "deploy",
+    });
+  }
+  const outcomes = jars.map((jar) => ({ plugin: jar.meta.name, status: "error" as const, message: error }));
+  return { serverId: server.id, server: server.name, outcomes, restarted: false, error };
+}
+
+interface Replaced {
+  jar: JarPackage;
+  hadOld: boolean;
+  backupId: number | null;
+}
+
+async function deployToServer(server: ServerRow, jars: JarPackage[], options: DeployOptions): Promise<ServerResult> {
+  if (await isStartCheckRunning(server.id)) return failAll(server, jars, options, BUSY);
 
   let installed: InstalledJar[];
   try {
     installed = await readInstalled(server);
   } catch (error) {
-    result.error = errorMessage(error);
-    for (const jar of jars) await record(jar, "error", { message: `Plugin-Ordner nicht lesbar: ${result.error}` });
-    return result;
+    return failAll(server, jars, options, `Plugin-Ordner nicht lesbar: ${errorMessage(error)}`);
   }
+
+  const result: ServerResult = { serverId: server.id, server: server.name, outcomes: [], restarted: false };
+  const done: Replaced[] = [];
+  const record = async (jar: JarPackage, status: OutcomeStatus, removed: string[] = [], message?: string) => {
+    result.outcomes.push({ plugin: jar.meta.name, status, message });
+    await writeLog(server, {
+      plugin_name: jar.meta.name,
+      version: jar.meta.version,
+      file_name: jar.fileName,
+      removed,
+      status,
+      message: message ?? null,
+      trigger: options.trigger,
+      action: "deploy",
+    });
+  };
 
   for (const jar of jars) {
     const matches = installed.filter((entry) => entry.meta && sameName(entry.meta.name, jar.meta.name));
@@ -105,46 +158,149 @@ async function deployToServer(server: ServerRow, jars: JarPackage[], options: De
       matches[0].meta?.version === jar.meta.version &&
       matches[0].file.size === jar.data.length;
     if (identical) {
-      await record(jar, "skipped", { message: "Gleiche Version bereits installiert" });
+      await record(jar, "skipped", [], "Gleiche Version bereits installiert");
       continue;
     }
 
     const occupied = installed.find((entry) => !matches.includes(entry) && entry.file.name === jar.fileName);
     if (occupied) {
       const owner = occupied.meta?.name ?? "einer unbekannten JAR";
-      await record(jar, "error", { message: `Dateiname ${jar.fileName} ist bereits von ${owner} belegt` });
+      await record(jar, "error", [], `Dateiname ${jar.fileName} ist bereits von ${owner} belegt`);
       continue;
     }
 
     try {
-      await replaceJar(server, matches, {
+      const backupIds = await replaceJar(server, matches, {
         fileName: jar.fileName,
         size: jar.data.length,
         place: () => uploadFile(server.pelican_id, server.plugin_dir, jar.fileName, jar.data),
         discard: () => deleteFiles(server.pelican_id, server.plugin_dir, [jar.fileName]),
       });
-      await record(jar, "success", { removed: matches.map((entry) => entry.file.name) });
+      done.push({ jar, hadOld: matches.length > 0, backupId: backupIds[0] ?? null });
+      await record(
+        jar,
+        "success",
+        matches.map((entry) => entry.file.name),
+      );
       // Eine weitere JAR im selben Lauf darf diesen Dateinamen nicht überschreiben
       installed = installed.filter((entry) => !matches.includes(entry));
       installed.push({
         file: { name: jar.fileName, size: jar.data.length, is_file: true, modified_at: "" },
         meta: jar.meta,
+        sha512: "",
       });
     } catch (error) {
-      await record(jar, "error", { message: errorMessage(error) });
+      await record(jar, "error", [], errorMessage(error));
     }
   }
 
-  if (options.restart && result.outcomes.some((outcome) => outcome.status === "success")) await restart(server, result);
+  if (done.length) await activate(server, done, options, result);
   return result;
 }
 
-/** Startet nur laufende Server neu. Ein bewusst ausgeschalteter Server soll durch ein Update nicht angehen. */
-async function restart(server: ServerRow, result: ServerResult): Promise<void> {
+/** Startet bei Bedarf neu und merkt die ausgetauschten Plugins für die Startprüfung vor. */
+async function activate(server: ServerRow, done: Replaced[], options: DeployOptions, result: ServerResult): Promise<void> {
+  const check = Boolean(server.start_check) && options.startCheck !== false;
+  let state: string | null = null;
   try {
-    const state = await serverState(server.pelican_id);
+    state = (await serverStatus(server.pelican_id)).state;
+  } catch (error) {
+    if (options.restart) result.error = `Neustart fehlgeschlagen: ${errorMessage(error)}`;
+  }
+  // Ein bewusst ausgeschalteter Server soll durch ein Update nicht angehen
+  const isOn = state === "running" || state === "starting";
+  const willRestart = options.restart && isOn;
+  if (options.restart && state !== null && !isOn) {
+    result.notice = "Server ist offline, das Update greift beim nächsten Start.";
+  }
+
+  if (check) {
+    // Vor dem Neustart speichern, damit der Zeitpunkt sicher davor liegt
+    for (const { jar, hadOld, backupId } of done) {
+      await saveStartCheck({
+        server_id: server.id,
+        plugin_name: jar.meta.name,
+        version: jar.meta.version,
+        file_name: jar.fileName,
+        replaced: hadOld ? 1 : 0,
+        backup_id: backupId,
+        restarted: willRestart ? 1 : 0,
+        was_running: state === "running" ? 1 : 0,
+      });
+    }
+  }
+  if (!willRestart) return;
+
+  try {
+    await power(server.pelican_id, "restart");
+    result.restarted = true;
+  } catch (error) {
+    result.error = `Neustart fehlgeschlagen: ${errorMessage(error)}`;
+    await clearRestartFlag(server.id);
+    return;
+  }
+  if (check) {
+    await enqueueStartCheck(server);
+    result.checking = true;
+  }
+}
+
+export async function enqueueStartCheck(server: Pick<ServerRow, "id" | "name">): Promise<void> {
+  await enqueue({
+    type: "start-check",
+    title: `Startprüfung ${server.name}`,
+    payload: { serverId: server.id },
+    lockKey: `start-check:${server.id}`,
+    dedupeKey: `start-check:${server.id}`,
+    maxAttempts: 3,
+    // Start abwarten, bei einem Rollback ein zweites Mal
+    timeoutMs: 2 * startTimeoutMs() + 5 * 60_000,
+  });
+}
+
+/** Tauscht die JARs eines Plugins und verwaltet deren Backups. Gibt die IDs der neuen Backups zurück. */
+async function replaceJar(server: ServerRow, old: InstalledJar[], add?: Swap["add"]): Promise<number[]> {
+  const moved = await swapFiles(server, {
+    directory: server.plugin_dir,
+    remove: old.map((entry) => entry.file.name),
+    add,
+  });
+
+  // Ab hier ist der Tausch erfolgreich. Probleme beim Verwalten der Backups dürfen ihn nicht mehr als Fehler melden.
+  const ids: number[] = [];
+  try {
+    for (const [index, { fileName, backupName }] of moved.entries()) {
+      const entry = old[index];
+      ids.push(
+        await addBackup({
+          server_id: server.id,
+          plugin_name: jarLabel(entry),
+          version: entry.meta?.version ?? null,
+          file_name: fileName,
+          backup_name: backupName,
+        }),
+      );
+    }
+    for (const name of new Set(old.map(jarLabel))) await pruneBackups(server, name);
+  } catch (error) {
+    console.error(`[deploy] Backup auf ${server.name} konnte nicht verwaltet werden:`, error);
+  }
+  return ids;
+}
+
+async function pruneBackups(server: ServerRow, pluginName: string): Promise<void> {
+  for (const backup of (await listBackups(server.id, pluginName)).slice(backupLimit())) {
+    await deleteBackupFiles(server, [backup.backup_name]);
+    await deleteBackup(backup.id);
+  }
+}
+
+/** Startet einen laufenden Server neu, ohne Startprüfung. */
+async function restartIfOn(server: ServerRow, result: ServerResult): Promise<void> {
+  try {
+    const { state } = await serverStatus(server.pelican_id);
     if (state !== "running" && state !== "starting") {
-      result.notice = "Server ist offline, das Update greift beim nächsten Start.";
+      result.notice = "Server ist offline, die Änderung greift beim nächsten Start.";
       return;
     }
     await power(server.pelican_id, "restart");
@@ -154,141 +310,37 @@ async function restart(server: ServerRow, result: ServerResult): Promise<void> {
   }
 }
 
-interface Replacement {
-  fileName: string;
-  /** Erwartete Größe, falls bekannt. */
-  size?: number;
-  /** Legt die neue Datei im Plugin-Ordner ab. */
-  place(): Promise<void>;
-  /** Entfernt sie dort wieder, wenn der Tausch scheitert. */
-  discard(): Promise<void>;
-}
-
-interface MovedJar {
-  entry: InstalledJar;
-  backupName: string;
-}
-
-/**
- * Tauscht JARs so aus, dass bei einem Fehler die alte Version wieder an ihrem Platz liegt:
- * alte Dateien ins Backup verschieben, neue Datei ablegen, Ergebnis prüfen.
- */
-async function replaceJar(server: ServerRow, old: InstalledJar[], next: Replacement): Promise<void> {
-  const moved: MovedJar[] = old.map((entry) => ({ entry, backupName: backupNameFor(entry.file.name) }));
-
-  try {
-    if (moved.length) {
-      await moveFiles(
-        server.pelican_id,
-        moved.map(({ entry, backupName }) => ({ from: pluginPath(server, entry.file.name), to: backupPath(backupName) })),
-      );
-      const saved = await listBackupFiles(server);
-      const unsaved = moved.filter(({ backupName }) => !saved.has(backupName));
-      if (unsaved.length) {
-        throw new Error(`${unsaved.map(({ entry }) => entry.file.name).join(", ")} konnte nicht gesichert werden`);
-      }
-    }
-    await next.place();
-    const placed = (await listJars(server)).find((file) => file.name === next.fileName);
-    if (!placed) throw new Error(`${next.fileName} fehlt nach dem Ablegen auf dem Server`);
-    if (next.size !== undefined && placed.size !== next.size) {
-      throw new Error(`${next.fileName} ist unvollständig (${placed.size} statt ${next.size} Bytes)`);
-    }
-  } catch (error) {
-    const problem = await undo(server, moved, next);
-    throw new Error(problem ? `${errorMessage(error)}. ${problem}` : errorMessage(error));
-  }
-
-  // Ab hier ist der Tausch erfolgreich. Probleme beim Verwalten der Backups dürfen ihn nicht mehr als Fehler melden.
-  try {
-    for (const { entry, backupName } of moved) {
-      await addBackup({
-        server_id: server.id,
-        plugin_name: entry.meta?.name ?? entry.file.name,
-        version: entry.meta?.version ?? null,
-        file_name: entry.file.name,
-        backup_name: backupName,
-      });
-    }
-    for (const name of new Set(moved.map(({ entry }) => entry.meta?.name ?? entry.file.name))) {
-      await pruneBackups(server, name);
-    }
-  } catch (error) {
-    console.error(`[deploy] Backup auf ${server.name} konnte nicht verwaltet werden:`, error);
-  }
-}
-
-/** Stellt den Zustand vor dem Tausch her. Gibt eine Meldung zurück, falls das nicht vollständig gelang. */
-async function undo(server: ServerRow, moved: MovedJar[], next: Replacement): Promise<string | null> {
-  const names = async () => new Set((await listJars(server)).map((file) => file.name));
-  try {
-    const saved = moved.length ? await listBackupFiles(server) : new Set<string>();
-    const toRestore = moved.filter(({ backupName }) => saved.has(backupName));
-
-    // Trägt eine nie verschobene alte Datei denselben Namen, ist sie das Original und muss bleiben
-    const isOriginal = moved.some((item) => item.entry.file.name === next.fileName && !toRestore.includes(item));
-    if (!isOriginal) {
-      // Scheitert das Entfernen, soll die alte Version trotzdem zurückkommen. Die Endkontrolle unten meldet Reste.
-      await names()
-        .then((present) => (present.has(next.fileName) ? next.discard() : undefined))
-        .catch((error) => console.error(`[deploy] ${next.fileName} auf ${server.name} nicht entfernt:`, error));
-    }
-
-    if (toRestore.length) {
-      await moveFiles(
-        server.pelican_id,
-        toRestore.map(({ entry, backupName }) => ({ from: backupPath(backupName), to: pluginPath(server, entry.file.name) })),
-      );
-    }
-    const present = await names();
-    const lost = moved.filter(({ entry }) => !present.has(entry.file.name));
-    const isLeftover = present.has(next.fileName) && !moved.some(({ entry }) => entry.file.name === next.fileName);
-    if (!lost.length) return isLeftover ? `${next.fileName} liegt noch unvollständig im Plugin-Ordner` : null;
-    return `Alte Version nicht wiederhergestellt, sie liegt unter ${lost.map(({ backupName }) => backupPath(backupName)).join(", ")}`;
-  } catch (error) {
-    if (!moved.length) return `Aufräumen fehlgeschlagen (${errorMessage(error)})`;
-    const paths = moved.map(({ backupName }) => backupPath(backupName)).join(", ");
-    return `Wiederherstellen der alten Version fehlgeschlagen (${errorMessage(error)}), mögliche Ablage: ${paths}`;
-  }
-}
-
-/** Fragt zuerst das Wurzelverzeichnis ab, weil der Ordner vor dem ersten Backup nicht existiert. */
-async function listBackupFiles(server: ServerRow): Promise<Set<string>> {
-  const root = await listFiles(server.pelican_id, "/");
-  if (!root.some((file) => !file.is_file && file.name === BACKUP_DIR)) return new Set();
-  return new Set((await listFiles(server.pelican_id, `/${BACKUP_DIR}`)).map((file) => file.name));
-}
-
-async function pruneBackups(server: ServerRow, pluginName: string): Promise<void> {
-  const outdated = (await listBackups(server.id, pluginName)).slice(backupLimit());
-  for (const backup of outdated) {
-    await deleteFiles(server.pelican_id, `/${BACKUP_DIR}`, [backup.backup_name]);
-    await deleteBackup(backup.id);
-  }
-}
-
 /** Spielt eine gesicherte Version zurück. Die aktuelle Version wandert dabei selbst ins Backup. */
 export async function rollback(backupId: number, restartAfter: boolean): Promise<ServerResult> {
   const backup = await getBackup(backupId);
   const server = backup && (await getServer(backup.server_id));
   if (!backup || !server) throw new Error("Dieses Backup gibt es nicht mehr");
-  return withLock(`server:${server.pelican_id}`, () => rollbackOnServer(server, backup, restartAfter));
+  return withLock(serverLock(server.pelican_id), async () => {
+    if (await isStartCheckRunning(server.id)) throw new Error(BUSY);
+    const result = await restoreBackup(server, backup, "manual", "Von Hand zurückgesetzt");
+    if (result.outcomes[0].status === "success" && restartAfter) await restartIfOn(server, result);
+    return result;
+  });
 }
 
-async function rollbackOnServer(server: ServerRow, backup: BackupRow, restartAfter: boolean): Promise<ServerResult> {
-  const result: ServerResult = { serverId: server.id, server: server.name, outcomes: [], restarted: false };
+async function restoreBackup(
+  server: ServerRow,
+  backup: BackupRow,
+  trigger: DeploymentRow["trigger"],
+  reason: string,
+): Promise<ServerResult> {
   // Innerhalb der Sperre erneut prüfen, ein paralleler Lauf könnte das Backup schon verbraucht haben
   if (!(await getBackup(backup.id))) throw new Error("Dieses Backup gibt es nicht mehr");
 
   let removed: string[] = [];
   let status: OutcomeStatus = "success";
-  let message = "Rollback";
+  let message = reason;
   try {
     if (!(await listBackupFiles(server)).has(backup.backup_name)) {
       throw new Error(`Backup-Datei ${backupPath(backup.backup_name)} fehlt auf dem Server`);
     }
     const installed = await readInstalled(server);
-    const current = installed.filter((entry) => entry.meta && sameName(entry.meta.name, backup.plugin_name));
+    const current = installed.filter((entry) => sameName(jarLabel(entry), backup.plugin_name));
     if (installed.some((entry) => !current.includes(entry) && entry.file.name === backup.file_name)) {
       throw new Error(`Dateiname ${backup.file_name} ist bereits von einem anderen Plugin belegt`);
     }
@@ -297,36 +349,106 @@ async function rollbackOnServer(server: ServerRow, backup: BackupRow, restartAft
     // Eintrag zuerst entfernen, damit das Aufräumen alter Backups diese Datei nicht löscht
     await deleteBackup(backup.id);
     try {
-      const stored = backupPath(backup.backup_name);
-      const target = pluginPath(server, backup.file_name);
-      await replaceJar(server, current, {
-        fileName: backup.file_name,
-        place: () => moveFiles(server.pelican_id, [{ from: stored, to: target }]),
-        discard: () => moveFiles(server.pelican_id, [{ from: target, to: stored }]),
-      });
+      await replaceJar(server, current, fromBackup(server, server.plugin_dir, backup.backup_name, backup.file_name));
     } catch (error) {
       await addBackup(backup);
       throw error;
     }
+    await deleteStartCheck(server.id, backup.plugin_name);
     await markRolledBack(server.id, backup.plugin_name, backup.version);
   } catch (error) {
     status = "error";
-    message = `Rollback fehlgeschlagen: ${errorMessage(error)}`;
+    message = `Zurücksetzen fehlgeschlagen: ${errorMessage(error)}`;
   }
 
-  result.outcomes.push({ plugin: backup.plugin_name, status, message });
-  await logDeployment({
-    server_id: server.id,
-    server_name: server.name,
+  await writeLog(server, {
     plugin_name: backup.plugin_name,
     version: backup.version,
     file_name: backup.file_name,
-    removed: status === "success" && removed.length ? removed.join(", ") : null,
+    removed: status === "success" ? removed : [],
     status,
     message,
-    trigger: "manual",
-  }).catch((error) => console.error("[deploy] Verlauf konnte nicht gespeichert werden:", error));
+    trigger,
+    action: "rollback",
+  });
+  return {
+    serverId: server.id,
+    server: server.name,
+    outcomes: [{ plugin: backup.plugin_name, status, message }],
+    restarted: false,
+  };
+}
 
-  if (status === "success" && restartAfter) await restart(server, result);
-  return result;
+async function removeJars(
+  server: ServerRow,
+  pluginName: string,
+  trigger: DeploymentRow["trigger"],
+  reason: string | null,
+): Promise<PluginOutcome> {
+  let status: OutcomeStatus = "success";
+  let message = reason;
+  let targets: InstalledJar[] = [];
+  try {
+    targets = (await readInstalled(server)).filter((entry) => sameName(jarLabel(entry), pluginName));
+    if (!targets.length) return { plugin: pluginName, status: "skipped", message: "War dort nicht installiert" };
+    await replaceJar(server, targets);
+    await deleteStartCheck(server.id, pluginName);
+  } catch (error) {
+    status = "error";
+    message = errorMessage(error);
+  }
+  await writeLog(server, {
+    plugin_name: pluginName,
+    version: targets[0]?.meta?.version ?? null,
+    file_name: null,
+    removed: status === "success" ? targets.map((entry) => entry.file.name) : [],
+    status,
+    message,
+    trigger,
+    action: "remove",
+  });
+  return { plugin: pluginName, status, message: message ?? undefined };
+}
+
+/** Entfernt ein Plugin von Servern. Die JAR bleibt als Backup und lässt sich zurückspielen. */
+export function removeFromServers(servers: ServerRow[], pluginName: string): Promise<ServerResult[]> {
+  return Promise.all(
+    servers.map(async (server): Promise<ServerResult> => {
+      const result: ServerResult = { serverId: server.id, server: server.name, outcomes: [], restarted: false };
+      try {
+        await withLock(serverLock(server.pelican_id), async () => {
+          if (await isStartCheckRunning(server.id)) throw new Error(BUSY);
+          const outcome = await removeJars(server, pluginName, "manual", null);
+          result.outcomes.push(outcome);
+          if (outcome.status !== "success") return;
+          await unassignByName(server.id, pluginName);
+          if (server.auto_restart) await restartIfOn(server, result);
+        });
+      } catch (error) {
+        result.outcomes.push({ plugin: pluginName, status: "error", message: errorMessage(error) });
+      }
+      return result;
+    }),
+  );
+}
+
+/**
+ * Nimmt einen Austausch zurück, dessen Start gescheitert ist. Gab es vorher keine Version, kommt das Plugin weg.
+ * Der Aufrufer muss die Sperre des Servers halten.
+ */
+export async function revertDeploy(
+  server: ServerRow,
+  check: { plugin_name: string; replaced: number; backup_id: number | null },
+  reason: string,
+): Promise<PluginOutcome> {
+  if (!check.replaced) {
+    const outcome = await removeJars(server, check.plugin_name, "auto", reason);
+    if (outcome.status === "success") await markRolledBack(server.id, check.plugin_name, null);
+    return outcome;
+  }
+  const backup = check.backup_id === null ? null : await getBackup(check.backup_id);
+  if (!backup) {
+    return { plugin: check.plugin_name, status: "error", message: `${reason}. Kein Backup zum Zurücksetzen gefunden` };
+  }
+  return (await restoreBackup(server, backup, "auto", reason)).outcomes[0];
 }

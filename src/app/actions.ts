@@ -2,16 +2,17 @@
 
 import { revalidatePath } from "next/cache";
 import * as store from "@/lib/db";
-import { deployToServers, rollback, type JarPackage, type ServerResult } from "@/lib/deploy";
+import { deployToServers, removeFromServers, rollback, type JarPackage, type ServerResult } from "@/lib/deploy";
+import { adopt, findSuggestions } from "@/lib/detect";
+import { readInstalled } from "@/lib/inventory";
 import { readPluginMeta } from "@/lib/jar";
 import { power } from "@/lib/pelican";
 import { requireUser } from "@/lib/session";
-import { runUpdateCheck, type UpdateSummary } from "@/lib/updater";
-import { errorMessage, parseSourceRef, safeJarName } from "@/lib/util";
+import { enqueueUpdateCheck } from "@/lib/updater";
+import { errorMessage, parseAddress, parseSourceRef, parseTime, safeJarName } from "@/lib/util";
 
 export type FormState = { error?: string; ok?: string } | null;
 export type DeployState = { error?: string; results?: ServerResult[] } | null;
-export type UpdateState = { error?: string; summary?: UpdateSummary } | null;
 
 function text(form: FormData, key: string): string {
   const value = form.get(key);
@@ -76,6 +77,42 @@ export async function rollbackBackup(backupId: number, _previous: FormState): Pr
   }
 }
 
+/** Entfernt ein Plugin von den ausgewählten Servern. Die JAR bleibt als Backup erhalten. */
+export async function removeInstalled(pluginName: string, _previous: FormState, form: FormData): Promise<FormState> {
+  await requireUser();
+  const wanted = ids(form, "servers");
+  const servers = (await store.listServers()).filter((server) => wanted.includes(server.id));
+  if (!servers.length) return { error: "Kein Server ausgewählt." };
+  const results = await removeFromServers(servers, pluginName);
+  refreshAll();
+  const errors = results.flatMap((result) => [
+    ...result.outcomes.filter((outcome) => outcome.status === "error").map((outcome) => `${result.server}: ${outcome.message}`),
+    ...(result.error ? [`${result.server}: ${result.error}`] : []),
+  ]);
+  if (errors.length) return { error: errors.join("; ") };
+  return { ok: "Entfernt. Unter Verlauf lässt es sich zurückholen." };
+}
+
+/** Übernimmt auf Modrinth erkannte Plugins. Ermittelt sie neu, statt Angaben aus dem Browser zu vertrauen. */
+export async function adoptDetected(keys: string[], _previous: FormState): Promise<FormState> {
+  await requireUser();
+  try {
+    const servers = await store.listServers();
+    const installed = await Promise.all(
+      servers.map(async (server) => ({ server, jars: await readInstalled(server).catch(() => []) })),
+    );
+    const suggestions = (await findSuggestions(installed, await store.listPlugins())).filter((entry) =>
+      keys.includes(`${entry.projectId}:${entry.loader}`),
+    );
+    if (!suggestions.length) return { error: "Nichts zu übernehmen, bitte Seite neu laden." };
+    await adopt(suggestions);
+    refreshAll();
+    return { ok: `${suggestions.length} übernommen, Auto-Update ist noch aus.` };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+
 // --- Server ---
 
 function pluginDir(form: FormData): string | null {
@@ -111,7 +148,24 @@ export async function editServer(id: number, _previous: FormState, form: FormDat
   const directory = pluginDir(form);
   if (!name) return { error: "Der Name fehlt." };
   if (!directory) return { error: "Ungültiger Plugin-Ordner." };
-  await store.updateServer(id, name, directory, form.get("auto_restart") === "on");
+  const start = parseTime(text(form, "window_start"));
+  const end = parseTime(text(form, "window_end"));
+  if (start === undefined || end === undefined) return { error: "Uhrzeiten als HH:MM angeben." };
+  if ((start === null) !== (end === null)) return { error: "Für ein Wartungsfenster Beginn und Ende angeben." };
+  if (start !== null && start === end) return { error: "Beginn und Ende des Wartungsfensters sind gleich." };
+  const ping = text(form, "ping_address");
+  if (ping && !parseAddress(ping)) return { error: "Adresse für die Spielerabfrage als host:port angeben." };
+  await store.updateServer(id, {
+    name,
+    plugin_dir: directory,
+    auto_restart: form.get("auto_restart") === "on",
+    start_check: form.get("start_check") === "on",
+    canary: form.get("canary") === "on",
+    window_start: start,
+    window_end: end,
+    only_empty: form.get("only_empty") === "on",
+    ping_address: ping || null,
+  });
   refreshAll();
   return { ok: "Gespeichert." };
 }
@@ -141,11 +195,14 @@ type PluginInput = Omit<store.NewPlugin, "auto_update">;
 
 function parsePlugin(form: FormData): { plugin: PluginInput } | { error: string } {
   const source = text(form, "source");
-  if (source !== "github" && source !== "modrinth") return { error: "Unbekannte Quelle." };
+  if (source !== "github" && source !== "modrinth" && source !== "hangar") return { error: "Unbekannte Quelle." };
   const ref = parseSourceRef(source, text(form, "ref"));
   if (!ref) {
     return {
-      error: source === "github" ? "GitHub-Repo als owner/repo oder URL angeben." : "Modrinth-Slug oder Projekt-URL angeben.",
+      error:
+        source === "github"
+          ? "GitHub-Repo als owner/repo oder URL angeben."
+          : `Slug oder Projekt-URL von ${source === "modrinth" ? "Modrinth" : "Hangar"} angeben.`,
     };
   }
   const assetPattern = text(form, "asset_pattern");
@@ -159,8 +216,8 @@ function parsePlugin(form: FormData): { plugin: PluginInput } | { error: string 
       source,
       ref,
       asset_pattern: source === "github" ? assetPattern || null : null,
-      loaders: source === "modrinth" ? text(form, "loaders") || null : null,
-      game_version: source === "modrinth" ? text(form, "game_version") || null : null,
+      loaders: source !== "github" ? text(form, "loaders") || null : null,
+      game_version: source !== "github" ? text(form, "game_version") || null : null,
       stable_only: form.get("stable_only") === "on",
     },
   };
@@ -188,18 +245,14 @@ export async function editPlugin(id: number, _previous: FormState, form: FormDat
   return { ok: "Gespeichert. Der nächste Check vergleicht neu mit der Quelle." };
 }
 
-/** Rollt die neueste Version sofort aus, auch ohne Auto-Update oder nach einem Rollback. */
+/** Rollt die neueste Version sofort überall aus, ohne Stufen, Wartungsfenster und Auto-Update. */
 export async function updatePluginNow(id: number, _previous: FormState): Promise<FormState> {
   await requireUser();
-  try {
-    const summary = await runUpdateCheck({ pluginIds: [id], force: true });
-    refreshAll();
-    if (summary.skipped) return { error: "Ein Check läuft bereits." };
-    if (summary.failed.length) return { error: "Fehlgeschlagen, Details stehen beim Plugin." };
-    return { ok: summary.updated.length ? "Aktualisiert." : "Schon aktuell." };
-  } catch (error) {
-    return { error: errorMessage(error) };
-  }
+  const plugin = (await store.listPlugins()).find((entry) => entry.id === id);
+  if (!plugin) return { error: "Plugin nicht gefunden." };
+  const created = await enqueueUpdateCheck({ pluginIds: [id], force: true }, `${plugin.name ?? plugin.ref} aktualisieren`);
+  refreshAll();
+  return { ok: created ? "Läuft, Details unter Aufgaben." : "Ist schon eingeplant." };
 }
 
 export async function savePluginServers(id: number, form: FormData) {
@@ -220,13 +273,9 @@ export async function removePlugin(id: number) {
   refreshAll();
 }
 
-export async function checkUpdates(_previous: UpdateState): Promise<UpdateState> {
+export async function checkUpdates(_previous: FormState): Promise<FormState> {
   await requireUser();
-  try {
-    const summary = await runUpdateCheck();
-    refreshAll();
-    return { summary };
-  } catch (error) {
-    return { error: errorMessage(error) };
-  }
+  const created = await enqueueUpdateCheck();
+  refreshAll();
+  return { ok: created ? "Check läuft, Details unter Aufgaben." : "Ein Check ist schon eingeplant." };
 }

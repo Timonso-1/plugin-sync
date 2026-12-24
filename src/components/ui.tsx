@@ -53,8 +53,11 @@ const STATUS: Record<string, { tone: Tone; label: string }> = {
   error: { tone: "danger", label: "Fehler" },
 };
 
-export function StatusBadge({ status }: { status: string }) {
-  const entry = STATUS[status] ?? { tone: "neutral" as Tone, label: status };
+const DONE: Record<string, string> = { rollback: "Zurückgesetzt", remove: "Entfernt" };
+
+export function StatusBadge({ status, action }: { status: string; action?: string }) {
+  const known = STATUS[status] ?? { tone: "neutral" as Tone, label: status };
+  const entry = status === "success" && action && DONE[action] ? { tone: "info" as Tone, label: DONE[action] } : known;
   return <Badge tone={entry.tone}>{entry.label}</Badge>;
 }
 

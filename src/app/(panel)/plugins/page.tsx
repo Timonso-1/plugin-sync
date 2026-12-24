@@ -1,9 +1,12 @@
-import { Puzzle, RefreshCw, Trash2 } from "@/components/icons";
+import { FileText, Puzzle, RefreshCw, Trash2 } from "@/components/icons";
 import { removePlugin, savePluginServers, toggleAutoUpdate, updatePluginNow } from "@/app/actions";
 import { ActionButton } from "@/components/action-button";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge, Card, Empty, PageHeader } from "@/components/ui";
-import { listAssignments, listPlugins, listServers, type AssignmentRow, type PluginRow, type ServerRow } from "@/lib/db";
+import { listAssignments, listPlugins, listServers, type AssignmentRow, type PluginRow, type PluginSource, type ServerRow } from "@/lib/db";
+import { planRollout, type Decision } from "@/lib/rollout";
+import { hasActiveJobs } from "@/lib/jobs";
 import { requireUser } from "@/lib/session";
 import { formatRelative } from "@/lib/util";
 import AddPluginForm from "./add-plugin-form";
@@ -15,10 +18,16 @@ export const metadata = { title: "Plugins" };
 
 export default async function PluginsPage() {
   await requireUser();
-  const [plugins, servers, assignments] = await Promise.all([listPlugins(), listServers(), listAssignments()]);
+  const [plugins, servers, assignments, active] = await Promise.all([
+    listPlugins(),
+    listServers(),
+    listAssignments(),
+    hasActiveJobs(),
+  ]);
 
   return (
     <>
+      <AutoRefresh active={active} />
       <PageHeader
         title="Plugins"
         subtitle="Quellen für den automatischen Update-Check"
@@ -53,6 +62,14 @@ export default async function PluginsPage() {
   );
 }
 
+const SOURCES: Record<PluginSource, string> = { github: "GitHub", modrinth: "Modrinth", hangar: "Hangar" };
+const DECISIONS: Record<Decision, string | null> = {
+  deploy: null,
+  stage: "wartet auf den Testserver",
+  blocked: "angehalten, Testserver wurde zurückgesetzt",
+  window: "wartet auf das Wartungsfenster",
+};
+
 function PluginItem({
   plugin,
   servers,
@@ -66,6 +83,9 @@ function PluginItem({
   const outdated =
     plugin.latest_version !== null && assignments.some((entry) => entry.installed_version !== plugin.latest_version);
   const name = plugin.name ?? plugin.ref;
+  const plan = plugin.latest_version
+    ? planRollout(plugin, assignments, servers, plugin.latest_version)
+    : new Map<number, Decision>();
 
   return (
     <li className="plugin-row">
@@ -73,9 +93,7 @@ function PluginItem({
         <div className="list-main">
           <div className="list-title">
             {name}
-            <Badge tone={plugin.source === "github" ? "neutral" : "success"}>
-              {plugin.source === "github" ? "GitHub" : "Modrinth"}
-            </Badge>
+            <Badge tone={plugin.source === "github" ? "neutral" : "success"}>{SOURCES[plugin.source]}</Badge>
             {!plugin.stable_only && <Badge tone="warning">inkl. Beta</Badge>}
             {outdated && <Badge tone="info">Update verfügbar</Badge>}
           </div>
@@ -106,6 +124,12 @@ function PluginItem({
                   <span className={`dot${current ? " dot-on" : ""}`} />
                   <span>{server.name}</span>
                   <span className="mono muted">{entry.installed_version ?? "noch nicht verteilt"}</span>
+                  {current && entry.verified_version !== entry.installed_version && (
+                    <span className="muted small">Start noch nicht geprüft</span>
+                  )}
+                  {DECISIONS[plan.get(server.id) ?? "deploy"] && (
+                    <span className="muted small">{DECISIONS[plan.get(server.id)!]}</span>
+                  )}
                   {skipped && <span className="text-warning small">{entry.skipped_version} wird übersprungen</span>}
                 </li>
               );
@@ -113,6 +137,22 @@ function PluginItem({
         </ul>
       ) : (
         <p className="muted small plugin-hint">Keinem Server zugewiesen, wird nur geprüft.</p>
+      )}
+
+      {plugin.latest_changelog && (
+        <details className="edit">
+          <summary>
+            <FileText size={13} /> Änderungen in {plugin.latest_version}
+          </summary>
+          <div className="edit-body">
+            <pre className="changelog">{plugin.latest_changelog}</pre>
+            {plugin.latest_url && (
+              <a href={plugin.latest_url} target="_blank" rel="noreferrer" className="small">
+                Auf der Projektseite öffnen
+              </a>
+            )}
+          </div>
+        </details>
       )}
 
       <div className="plugin-actions">
@@ -141,7 +181,7 @@ function PluginItem({
               action={updatePluginNow.bind(null, plugin.id)}
               variant="secondary"
               pendingLabel="Aktualisiere..."
-              title="Neueste Version jetzt auf alle zugewiesenen Server verteilen"
+              title="Neueste Version sofort auf alle zugewiesenen Server verteilen, ohne Testserver und Wartungsfenster"
             >
               <RefreshCw size={13} /> Aktualisieren
             </ActionButton>

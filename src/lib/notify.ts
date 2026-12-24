@@ -85,3 +85,7 @@ export function buildUpdateEmbeds({ updated, failures, results }: UpdateReport):
 export function notifyUpdates(report: UpdateReport): Promise<void> {
   return send(buildUpdateEmbeds(report));
 }
+
+export function notifyProblem(title: string, description: string): Promise<void> {
+  return send([{ title: title.slice(0, 200), description: clean(description, 1500), color: COLORS.danger }]);
+}

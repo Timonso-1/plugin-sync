@@ -7,10 +7,15 @@ Dateinamens.
 ## Funktionen
 
 - **Deploy**: JARs hochladen, Server auswählen, alte Version sichern und ersetzen, optional Neustart
-- **Auto-Update**: GitHub Releases (auch private Repos mit Token) und Modrinth, Intervall per `UPDATE_INTERVAL_MINUTES`,
+- **Startprüfung**: lädt ein Plugin nach dem Neustart nicht oder stürzt der Server ab, kommt die alte Version zurück
+- **Auto-Update**: GitHub Releases (auch private Repos mit Token), Modrinth und Hangar, Intervall per `UPDATE_INTERVAL_MINUTES`,
   auf Wunsch sofort per GitHub-Webhook. Der Versionsstand wird pro Server geführt.
 - **Rollback**: die letzten Versionen jedes Plugins liegen auf dem Server und lassen sich im Verlauf zurückspielen
-- **Bestand**: Gegenüberstellung, welches Plugin in welcher Version auf welchem Server liegt
+- **Stufenweise**: automatische Updates erst auf dem Testserver, nach sauberem Start auf den übrigen
+- **Wartungsfenster**: automatische Updates nur zu bestimmten Zeiten und auf Wunsch nur, wenn niemand online ist
+- **Bestand**: Gegenüberstellung, welches Plugin in welcher Version auf welchem Server liegt, mit Entfernen und
+  Erkennung von Modrinth-Plugins
+- **Aufgaben**: alles, was im Hintergrund läuft, mit Log
 - **Verlauf**: jede Aktion pro Server und Plugin, mit Filter
 - **Benachrichtigung**: Updates und neue Fehler optional per Discord-Webhook
 - **Login**: GitHub oder Discord, nur Accounts aus `ALLOWED_USERS`
@@ -29,7 +34,8 @@ docker compose up -d         # optional: lokale MySQL-Datenbank
 npm install
 cp .env.example .env.local   # Werte eintragen
 npx auth secret              # schreibt AUTH_SECRET
-npm run dev
+npm run dev                  # Panel
+npm run dev:worker           # Worker, in einem zweiten Terminal
 ```
 
 OAuth-Callback-URLs:
@@ -42,6 +48,7 @@ OAuth-Callback-URLs:
 | Quelle | Feld | Beispiel |
 | --- | --- | --- |
 | Modrinth | Projekt-Slug aus der URL | `modrinth.com/plugin/worldedit` -> `worldedit`, Loader `paper` |
+| Hangar | Projekt-Slug oder URL | `ViaVersion`, Plattform `paper` |
 | GitHub | `owner/repo` | `Timonso-1/mein-plugin`, optional Asset-Regex wie `-all\.jar$` |
 
 "Nur stabile Releases" überspringt Beta- und Alpha-Versionen (Modrinth) bzw. Pre-Releases (GitHub).
@@ -54,9 +61,33 @@ Prüfsummen von Modrinth und GitHub werden vor dem Verteilen verglichen.
 2. Die neue JAR wird hochgeladen, danach werden Name und Größe auf dem Server geprüft.
 3. Scheitert ein Schritt, kommt die alte JAR zurück an ihren Platz.
 4. Läuft der Server, wird er einmal neu gestartet. Ausgeschaltete Server bleiben aus.
+5. Der Worker wartet, bis der Server läuft, und sucht in `logs/latest.log` nach Ladefehlern der getauschten Plugins.
+   Bei einem Fehler oder Absturz kommt die alte Version zurück und der Server startet erneut. Ein neues Plugin wird
+   dann wieder entfernt. War der Server aus, folgt die Prüfung nach dem nächsten Start.
+
+Die Startprüfung verlässt sich darauf, dass Pelican den Server als "running" erkennt. Das hängt an der Done-Meldung im
+Egg. Galt der Server schon vorher nicht als laufend, setzt PluginSync nach einem Zeitlimit nichts zurück.
 
 Pro Plugin und Server bleiben `BACKUPS_PER_PLUGIN` alte Versionen erhalten. Nach einem Rollback rollt das Auto-Update die
 verworfene Version auf diesem Server nicht erneut aus, erst die nächste. "Aktualisieren" beim Plugin hebt das auf.
+
+## Reihenfolge und Zeitpunkt automatischer Updates
+
+Pro Server einstellbar unter Server -> Bearbeiten:
+
+- **Testserver**: bekommt neue Versionen zuerst. Die anderen folgen erst, wenn er damit sauber gestartet ist. Wird er
+  zurückgesetzt, bleibt diese Version auch auf den anderen aus.
+- **Wartungsfenster**: darf über Mitternacht gehen. Es sollte länger sein als `UPDATE_INTERVAL_MINUTES`.
+- **Nur ohne Spieler**: fragt die Spielerzahl beim Server ab. Klappt das nicht, wird vorsichtshalber nicht aktualisiert.
+  Erreicht der Container die Adresse aus Pelican nicht, trag eine andere ein.
+
+Der Button "Aktualisieren" ignoriert all das und rollt sofort überall aus.
+
+## Worker
+
+`npm start` und das Docker-Image starten Panel und Worker als zwei Prozesse. Der Worker arbeitet Aufgaben aus der
+Tabelle `jobs` ab, mit Zeitlimit und Wiederholung. Es ist immer nur einer aktiv, ein zweiter wartet. Nach einem Absturz
+oder Deploy übernimmt er unterbrochene Aufgaben.
 
 ## GitHub-Webhook (optional)
 
@@ -86,7 +117,6 @@ Die Tests löschen alle Tabellen in der angegebenen Datenbank. Pelican und Wings
 - Umgebungsvariablen aus `.env.example` setzen, zusätzlich `AUTH_URL=https://<deine-domain>`
 - Callback-URLs in GitHub und Discord auf die Domain umstellen
 - Healthcheck: `/api/health` (im Dockerfile bereits eingetragen)
-- Nur eine Instanz betreiben, die Sperre gegen parallele Deploys gilt pro Prozess
 
 ## Hinweise
 

@@ -14,6 +14,14 @@ export interface FakeServer {
   /** Ordner bleiben auch leer bestehen. */
   directories: Set<string>;
   powerSignals: string[];
+  startedAt: number;
+  /**
+   * Simuliert den Start: gibt den neuen Zustand und den Inhalt von logs/latest.log zurück.
+   * Ohne Angabe startet der Server sauber.
+   */
+  boot?: (plugins: string[]) => { state: string; log: string };
+  status: string | null;
+  backups: Map<string, Map<string, FakeFile>>;
 }
 
 type Failure = "upload" | "truncate-upload" | "rename" | "silent-rename" | "list";
@@ -57,7 +65,8 @@ export class FakePelican {
   }
 
   addServer(id: string, name = id, state = "running"): FakeServer {
-    const server: FakeServer = { name, state, files: new Map(), directories: new Set(["/", "/plugins"]), powerSignals: [] };
+    const server: FakeServer = { name, state, files: new Map(), directories: new Set(["/", "/plugins", "/logs"]), powerSignals: [],
+      startedAt: Date.now() - 3_600_000, status: null, backups: new Map() };
     this.servers.set(id, server);
     return server;
   }
@@ -72,6 +81,19 @@ export class FakePelican {
       .filter((file) => path.posix.dirname(file) === directory)
       .map((file) => path.posix.basename(file))
       .sort();
+  }
+
+  private power(id: string, signal: string): void {
+    const server = this.servers.get(id)!;
+    server.powerSignals.push(signal);
+    if (signal === "stop" || signal === "kill") {
+      server.state = "offline";
+      return;
+    }
+    const { state, log } = server.boot?.(this.names(id, "/plugins")) ?? { state: "running", log: "Done (1.0s)!" };
+    server.state = state;
+    server.startedAt = Date.now();
+    this.put(id, "/logs/latest.log", Buffer.from(log));
   }
 
   private shouldFail(kind: Failure): boolean {
@@ -165,9 +187,16 @@ export class FakePelican {
         return { status: 204 };
       }
       case "resources":
-        return { json: { attributes: { current_state: server.state } } };
+        return {
+          json: {
+            attributes: {
+              current_state: server.state,
+              resources: { uptime: server.state === "offline" ? 0 : Math.max(1, Date.now() - server.startedAt) },
+            },
+          },
+        };
       case "power":
-        server.powerSignals.push((JSON.parse(body.toString()) as { signal: string }).signal);
+        this.power(id, (JSON.parse(body.toString()) as { signal: string }).signal);
         return { status: 204 };
       default:
         return { status: 404, json: {} };

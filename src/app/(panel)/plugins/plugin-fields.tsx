@@ -26,25 +26,33 @@ export default function PluginFields({ values }: { values?: Values }) {
         </button>
         <button
           type="button"
+          aria-pressed={source === "hangar"}
+          className={source === "hangar" ? "is-on" : undefined}
+          onClick={() => setSource("hangar")}
+        >
+          Hangar
+        </button>
+        <button
+          type="button"
           aria-pressed={source === "github"}
           className={source === "github" ? "is-on" : undefined}
           onClick={() => setSource("github")}
         >
-          <GithubIcon size={14} /> GitHub Release
+          <GithubIcon size={14} /> GitHub
         </button>
       </div>
 
-      {source === "modrinth" ? (
-        <div key="modrinth" className="form">
+      {source !== "github" ? (
+        <div key={source} className="form">
           <label className="field">
             <span>Projekt</span>
             <input name="ref" required placeholder="worldedit" autoComplete="off" defaultValue={initial?.ref} />
-            <small>Slug oder komplette Modrinth-URL</small>
+            <small>Slug oder komplette Projekt-URL</small>
           </label>
           <label className="field">
-            <span>Loader</span>
+            <span>{source === "hangar" ? "Plattform" : "Loader"}</span>
             <input name="loaders" defaultValue={initial ? (initial.loaders ?? "") : "paper"} />
-            <small>Kommagetrennt, z. B. paper oder velocity</small>
+            <small>{source === "hangar" ? "paper, velocity oder waterfall" : "Kommagetrennt, z. B. paper oder velocity"}</small>
           </label>
           <label className="field">
             <span>Spielversion</span>
