@@ -6,6 +6,8 @@ export interface JarSummary {
   meta: PluginMeta;
   fileName: string;
   size: number;
+  /** Fehlt, wenn der Browser nicht hashen kann (Seite ohne https). */
+  sha512?: string;
 }
 
 export interface PreviewItem {
@@ -55,7 +57,7 @@ export function previewUpload(jars: JarSummary[], installed: InstalledJar[], sof
   const software = parseSoftware(softwareLabel);
   const available = new Set([...installed.flatMap(({ meta }) => (meta ? namesOf(meta) : [])), ...jars.flatMap(({ meta }) => namesOf(meta))]);
 
-  return jars.map(({ meta, fileName, size }) => {
+  return jars.map(({ meta, fileName, size, sha512 }) => {
     const old = installed.filter((entry) => entry.meta && lower(entry.meta.name) === lower(meta.name));
     const warnings: string[] = [];
 
@@ -77,7 +79,11 @@ export function previewUpload(jars: JarSummary[], installed: InstalledJar[], sof
       plugin: meta.name,
       from: old.map((entry) => entry.meta?.version ?? "unbekannt"),
       to: meta.version,
-      same: old.length === 1 && old[0].meta?.version === meta.version && old[0].file.size === size,
+      same:
+        old.length === 1 &&
+        old[0].meta?.version === meta.version &&
+        old[0].file.size === size &&
+        (sha512 === undefined || old[0].sha512 === sha512),
       warnings,
     };
   });
@@ -85,6 +91,7 @@ export function previewUpload(jars: JarSummary[], installed: InstalledJar[], sof
 
 const MAX_JARS = 100;
 const MAX_NAMES = 100;
+const isSha512 = (value: unknown) => typeof value === "string" && /^[0-9a-f]{128}$/.test(value);
 const isText = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 255;
 const isNames = (value: unknown): value is string[] => Array.isArray(value) && value.length <= MAX_NAMES && value.every(isText);
 
@@ -96,6 +103,7 @@ export function isJarSummaries(value: unknown): value is JarSummary[] {
     return (
       isText(entry?.fileName) &&
       typeof entry.size === "number" &&
+      (entry.sha512 === undefined || isSha512(entry.sha512)) &&
       isText(meta?.name) &&
       (meta.version === null || isText(meta.version)) &&
       (meta.apiVersion === undefined || isText(meta.apiVersion)) &&

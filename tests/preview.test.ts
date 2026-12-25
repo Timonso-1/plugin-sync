@@ -58,6 +58,14 @@ describe("Vorschau", () => {
     expect(items.map(({ from, to, same }) => [from, to, same])).toEqual([[[], "2.0", false], [["1.0"], "2.0", false], [["2.0"], "2.0", true]]);
   });
 
+  it("erkennt einen neuen Build mit gleicher Version und Größe am Inhalt", () => {
+    const [before, after] = ["a".repeat(128), "b".repeat(128)];
+    const on = [{ ...installed("Gleich", "2.0"), sha512: before }];
+    const same = (sha512?: string) => previewUpload([{ ...jar("Gleich"), sha512 }], on, null)[0].same;
+    expect([same(before), same(after), same()]).toEqual([true, false, true]);
+    expect(isJarSummaries([{ ...jar("Gleich"), sha512: "kein Hash" }])).toBe(false);
+  });
+
   it("meldet fehlende Abhängigkeiten, auch wenn die Plattform unbekannt ist", () => {
     const needs = jar("A", { requires: { paper: ["Vault", "Core"] } });
     expect(warnings([needs], [])).toEqual([["Braucht Vault, Core, liegt aber nicht auf dem Server"]]);

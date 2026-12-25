@@ -46,12 +46,18 @@ export async function sendConsoleCommand(id: number, input: string): Promise<{ e
 
 export type SaveResult = { error: string; conflict?: boolean } | { invalid: string } | { content: string; hash: string };
 
-/** Speichert eine Config. Bei einem Schreibfehler darin nur mit force. */
-export async function saveConfigFile(id: number, file: string, content: string, hash: string, force: boolean): Promise<SaveResult> {
+/**
+ * Speichert eine Config. Bei einem Schreibfehler darin nur mit force.
+ * Der Inhalt kommt als Datei im Formular, als Text bricht React ab einer Million Zeichen ab.
+ */
+export async function saveConfigFile(id: number, file: string, form: FormData, hash: string, force: boolean): Promise<SaveResult> {
   const target = await open("configs", id);
   if ("error" in target) return target;
   const path = safePath(file);
-  if (!path || typeof content !== "string" || typeof hash !== "string") return BAD_PATH;
+  const upload = form instanceof FormData ? form.get("content") : null;
+  if (!path || !(upload instanceof Blob) || typeof hash !== "string") return BAD_PATH;
+  // Nicht upload.text(), das verschluckt eine Markierung (BOM) am Dateianfang
+  const content = Buffer.from(await upload.arrayBuffer()).toString("utf8");
   const invalid = findSyntaxError(path, content);
   if (invalid && !force) return { invalid };
   await audit(target.user, "config.edit", `${path} auf ${target.server.name}`);

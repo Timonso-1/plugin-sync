@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { execute, query } from "./database";
 
 export type JobStatus = "queued" | "running" | "success" | "error";
@@ -39,6 +40,11 @@ export interface NewJob {
   delaySeconds?: number;
 }
 
+/** Passt in die Spalte dedupe_key. Längere Schlüssel würde INSERT IGNORE abschneiden. */
+function fitKey(key: string): string {
+  return key.length <= 191 ? key : `${key.slice(0, 126)}:${createHash("sha256").update(key).digest("hex")}`;
+}
+
 /** Legt eine Aufgabe für den Worker an. Gibt null zurück, wenn schon eine gleiche wartet. */
 export async function enqueue(job: NewJob): Promise<number | null> {
   const result = await execute(
@@ -49,7 +55,7 @@ export async function enqueue(job: NewJob): Promise<number | null> {
       job.title.slice(0, 255),
       JSON.stringify(job.payload ?? {}),
       job.lockKey ?? null,
-      job.dedupeKey ?? null,
+      job.dedupeKey ? fitKey(job.dedupeKey) : null,
       job.maxAttempts ?? 1,
       job.timeoutMs ?? 10 * 60_000,
       job.delaySeconds ?? 0,
@@ -60,7 +66,7 @@ export async function enqueue(job: NewJob): Promise<number | null> {
 
 /** Wartende Aufgabe zu einem dedupeKey, falls es eine gibt. */
 export async function findQueuedJob(dedupeKey: string): Promise<number | null> {
-  return (await query<{ id: number }>("SELECT id FROM jobs WHERE dedupe_key = ?", [dedupeKey]))[0]?.id ?? null;
+  return (await query<{ id: number }>("SELECT id FROM jobs WHERE dedupe_key = ?", [fitKey(dedupeKey)]))[0]?.id ?? null;
 }
 
 /** Holt die nächste fällige Aufgabe. Darf nur vom einen aktiven Worker aufgerufen werden. */

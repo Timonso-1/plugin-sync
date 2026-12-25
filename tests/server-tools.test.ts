@@ -14,6 +14,13 @@ const session = vi.hoisted(() => {
 vi.mock("@/auth", () => ({ auth: async () => ({ user: session }) }));
 
 const actions = await import("@/app/server-actions");
+
+/** So schickt der Editor den Inhalt. */
+function upload(content: string): FormData {
+  const form = new FormData();
+  form.set("content", new Blob([content]));
+  return form;
+}
 const { GET: stream } = await import("@/app/api/servers/[id]/console/route");
 const db = await import("@/lib/db");
 const { listAudit } = await import("@/lib/audit");
@@ -169,11 +176,18 @@ describe.skipIf(!databaseUrl)("Konsole und Configs", () => {
       expect((await listConfigs(await server(), "Demo")).map((entry) => entry.path)).toEqual(["Demo/config.yml"]);
     });
 
+    it("behält eine Markierung (BOM) am Dateianfang", async () => {
+      put("s1", "Demo/config.yml", "\uFEFFa: 1\n");
+      const file = await open("Demo/config.yml");
+      await actions.saveConfigFile(one, "Demo/config.yml", upload(file.content.replace("1", "2")), file.hash, false);
+      expect(read("/plugins/Demo/config.yml")).toBe("\uFEFFa: 2\n");
+    });
+
     it("sichert vor dem Speichern und behält Windows-Zeilenenden", async () => {
       put("s1", "Demo/config.yml", "a: 1\r\nb: ü\r\n");
       const file = await open("Demo/config.yml");
       expect(file.content).toBe("a: 1\nb: ü\n");
-      const saved = await actions.saveConfigFile(one, "Demo/config.yml", "a: 2\nb: ü\n", file.hash, false);
+      const saved = await actions.saveConfigFile(one, "Demo/config.yml", upload("a: 2\nb: ü\n"), file.hash, false);
       expect(saved).toMatchObject({ content: "a: 2\nb: ü\n", hash: (await open("Demo/config.yml")).hash });
       expect(read("/plugins/Demo/config.yml")).toBe("a: 2\r\nb: ü\r\n");
       expect(backups()).toHaveLength(1);
@@ -187,7 +201,7 @@ describe.skipIf(!databaseUrl)("Konsole und Configs", () => {
       put("s1", "Demo/config.yml", "a: 1");
       const { hash } = await open("Demo/config.yml");
       put("s1", "Demo/config.yml", "a: 5");
-      expect(await actions.saveConfigFile(one, "Demo/config.yml", "a: 2", hash, false)).toMatchObject({ conflict: true });
+      expect(await actions.saveConfigFile(one, "Demo/config.yml", upload("a: 2"), hash, false)).toMatchObject({ conflict: true });
       expect(read("/plugins/Demo/config.yml")).toBe("a: 5");
       expect(backups()).toEqual([]);
     });
@@ -195,9 +209,9 @@ describe.skipIf(!databaseUrl)("Konsole und Configs", () => {
     it("warnt vor Schreibfehlern, lässt sich aber überstimmen", async () => {
       put("s1", "Demo/config.yml", "a: 1");
       const { hash } = await open("Demo/config.yml");
-      expect(await actions.saveConfigFile(one, "Demo/config.yml", "a: [", hash, false)).toHaveProperty("invalid");
+      expect(await actions.saveConfigFile(one, "Demo/config.yml", upload("a: ["), hash, false)).toHaveProperty("invalid");
       expect(read("/plugins/Demo/config.yml")).toBe("a: 1");
-      expect(await actions.saveConfigFile(one, "Demo/config.yml", "a: [", hash, true)).toHaveProperty("hash");
+      expect(await actions.saveConfigFile(one, "Demo/config.yml", upload("a: ["), hash, true)).toHaveProperty("hash");
       expect(read("/plugins/Demo/config.yml")).toBe("a: [");
     });
 
@@ -206,7 +220,7 @@ describe.skipIf(!databaseUrl)("Konsole und Configs", () => {
       const { hash } = await open("Demo/config.yml");
       // Zuerst scheitert schon die Sicherung
       pelican.failNext = ["write"];
-      expect(await actions.saveConfigFile(one, "Demo/config.yml", "a: 2", hash, false)).toHaveProperty("error");
+      expect(await actions.saveConfigFile(one, "Demo/config.yml", upload("a: 2"), hash, false)).toHaveProperty("error");
       expect(read("/plugins/Demo/config.yml")).toBe("a: 1");
 
       const { saveConfig } = await import("@/lib/configs");
@@ -224,7 +238,7 @@ describe.skipIf(!databaseUrl)("Konsole und Configs", () => {
       put("s1", "Demo/config.yml", "a: 0");
       let { hash } = await open("Demo/config.yml");
       for (let index = 1; index <= 12; index++) {
-        const saved = await actions.saveConfigFile(one, "Demo/config.yml", `a: ${index}`, hash, false);
+        const saved = await actions.saveConfigFile(one, "Demo/config.yml", upload(`a: ${index}`), hash, false);
         if (!("hash" in saved)) throw new Error(JSON.stringify(saved));
         hash = saved.hash;
       }
@@ -239,7 +253,7 @@ describe.skipIf(!databaseUrl)("Konsole und Configs", () => {
       await expect(open("Demo/latin.yml")).rejects.toThrow("UTF-8");
       await expect(open("Demo/gross.yml")).rejects.toThrow("zu groß");
       await expect(open("Demo/fehlt.yml")).rejects.toThrow("gibt es nicht");
-      expect(await actions.saveConfigFile(one, "../server.properties", "x", "x", true)).toEqual({ error: "Ungültiger Pfad." });
+      expect(await actions.saveConfigFile(one, "../server.properties", upload("x"), "x", true)).toEqual({ error: "Ungültiger Pfad." });
     });
 
     it("vergleicht mit den anderen Servern", async () => {

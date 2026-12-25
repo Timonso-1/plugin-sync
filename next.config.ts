@@ -34,6 +34,8 @@ const config: NextConfig = {
   // Verhindert, dass Next eine package-lock.json aus einem übergeordneten Ordner als Root nimmt
   outputFileTracingRoot: process.cwd(),
   poweredByHeader: false,
+  // Configs dürfen 1 MiB groß sein (MAX_CONFIG_BYTES), Next erlaubt ohne Angabe nur 1 MB je Anfrage
+  experimental: { serverActions: { bodySizeLimit: "2mb" } },
   headers: async () => [{ source: "/:path*", headers: SECURITY_HEADERS }],
 };
 

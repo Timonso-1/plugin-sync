@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { AssignmentRow, ServerRow } from "@/lib/db";
 import type { InstalledJar } from "@/lib/inventory";
 import { axisTicks } from "@/lib/chart";
+import { MAX_CONFIG_BYTES } from "@/lib/configs";
 import { readPluginMeta } from "@/lib/jar";
 import { buildMatrix } from "@/lib/matrix";
 import { buildUpdateEmbeds } from "@/lib/notify";
@@ -12,8 +13,9 @@ import { ping } from "@/lib/players";
 import { inWindow, planRollout } from "@/lib/rollout";
 import { concerns, findLoadErrors } from "@/lib/server-log";
 import { javaVersion, parseVersionHistory } from "@/lib/server-overview";
-import { formatBytes, formatDuration, mapLimit, parseAddress, parseSourceRef, parseTime, safeJarName } from "@/lib/util";
+import { formatBytes, formatDuration, mapLimit, parseAddress, parsePluginDir, parseSourceRef, parseTime, safeJarName } from "@/lib/util";
 import { verifyGithubSignature } from "@/lib/webhook";
+import nextConfig from "../next.config";
 import { makeJar } from "./helpers/jar";
 
 describe("safeJarName", () => {
@@ -25,6 +27,24 @@ describe("safeJarName", () => {
     [".jar", null],
     ["", null],
   ])("%s -> %s", (input, expected) => expect(safeJarName(input)).toBe(expected));
+});
+
+describe("parsePluginDir", () => {
+  it("lässt den Hauptordner auf keinem Weg zu", () => {
+    for (const value of ["/", ".", "/.", "./", "//./", "..", "plugins/..", "/./plugins"]) {
+      expect(parsePluginDir(value), value).toBeNull();
+    }
+    expect(parsePluginDir("")).toBe("/plugins");
+    expect(parsePluginDir("mods/")).toBe("/mods");
+    expect(parsePluginDir(".hidden/plugins")).toBe("/.hidden/plugins");
+  });
+});
+
+describe("Größenlimit der Server Actions", () => {
+  it("lässt eine Config in voller Größe samt Formular durch", () => {
+    const limit = String(nextConfig.experimental?.serverActions?.bodySizeLimit ?? "1mb");
+    expect(Number.parseInt(limit, 10) * 1024 * 1024).toBeGreaterThan(1.5 * MAX_CONFIG_BYTES);
+  });
 });
 
 describe("parseSourceRef", () => {

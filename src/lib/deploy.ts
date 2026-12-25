@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   addBackup,
   clearRestartFlag,
@@ -153,10 +154,9 @@ async function deployToServer(server: ServerRow, jars: JarPackage[], options: De
   for (const jar of jars) {
     const matches = installed.filter((entry) => entry.meta && sameName(entry.meta.name, jar.meta.name));
 
-    const identical =
-      matches.length === 1 &&
-      matches[0].meta?.version === jar.meta.version &&
-      matches[0].file.size === jar.data.length;
+    const sha512 = createHash("sha512").update(jar.data).digest("hex");
+    // Gleiche Version und Größe reichen nicht, ein neu gebautes SNAPSHOT kann beides behalten
+    const identical = matches.length === 1 && matches[0].meta?.version === jar.meta.version && matches[0].sha512 === sha512;
     if (identical) {
       await record(jar, "skipped", [], "Gleiche Version bereits installiert");
       continue;
@@ -187,7 +187,7 @@ async function deployToServer(server: ServerRow, jars: JarPackage[], options: De
       installed.push({
         file: { name: jar.fileName, size: jar.data.length, is_file: true, modified_at: "" },
         meta: jar.meta,
-        sha512: "",
+        sha512,
       });
     } catch (error) {
       await record(jar, "error", [], errorMessage(error));

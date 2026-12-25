@@ -12,7 +12,7 @@ import { listPelicanServers, power } from "@/lib/pelican";
 import { authorize, authorizeOn, DENIED, requireUser } from "@/lib/session";
 import type { Ability } from "@/lib/permissions";
 import { enqueueUpdateCheck } from "@/lib/updater";
-import { errorMessage, parseAddress, parseSourceRef, parseTime } from "@/lib/util";
+import { errorMessage, parseAddress, parsePluginDir, parseSourceRef, parseTime } from "@/lib/util";
 
 export type FormState = { error?: string; ok?: string } | null;
 export type DeployState = { error?: string; results?: ServerResult[] } | null;
@@ -118,11 +118,6 @@ export async function adoptDetected(keys: string[], _previous: FormState): Promi
 
 // --- Server ---
 
-function pluginDir(form: FormData): string | null {
-  const value = `/${text(form, "plugin_dir") || "plugins"}`.replace(/\/+/g, "/").replace(/(.)\/$/, "$1");
-  return value === "/" || value.split("/").includes("..") ? null : value;
-}
-
 export async function addServer(_previous: FormState, form: FormData): Promise<FormState> {
   const user = await authorize("manageServers");
   if (!user) return DENIED;
@@ -130,7 +125,7 @@ export async function addServer(_previous: FormState, form: FormData): Promise<F
   const pelicanId = text(form, "pelican_id");
   if (!name || !pelicanId) return { error: "Name und Pelican-ID sind Pflicht." };
   if (!/^[\w-]+$/.test(pelicanId)) return { error: "Die Pelican-ID besteht nur aus Buchstaben, Ziffern und Bindestrichen." };
-  const directory = pluginDir(form);
+  const directory = parsePluginDir(text(form, "plugin_dir"));
   if (!directory) return { error: "Ungültiger Plugin-Ordner." };
   if ((await store.listServers()).some((server) => server.pelican_id === pelicanId)) {
     return { error: "Dieser Server ist bereits angelegt." };
@@ -164,7 +159,7 @@ export async function editServer(id: number, _previous: FormState, form: FormDat
   const user = await authorizeOn("edit", id);
   if (!user) return DENIED;
   const name = text(form, "name");
-  const directory = pluginDir(form);
+  const directory = parsePluginDir(text(form, "plugin_dir"));
   if (!name) return { error: "Der Name fehlt." };
   if (!directory) return { error: "Ungültiger Plugin-Ordner." };
   const start = parseTime(text(form, "window_start"));

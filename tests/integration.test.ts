@@ -14,7 +14,7 @@ import { timing } from "@/lib/timing";
 import { runUpdateCheck } from "@/lib/updater";
 import { Runner } from "@/worker/runner";
 import { FakePelican } from "./helpers/fake-pelican";
-import { makeJar } from "./helpers/jar";
+import { makeJar, makeZip } from "./helpers/jar";
 
 // Braucht eine leere MySQL- oder MariaDB-Datenbank. Die Tabellen darin werden gelöscht!
 const databaseUrl = process.env.TEST_DATABASE_URL;
@@ -171,6 +171,20 @@ describe.skipIf(!databaseUrl)("Deploy, Rollback und Updates", () => {
     const [result] = await deployToServers([await server()], [await pack("Demo", "1.0")], manual);
     expect(result.outcomes[0].status).toBe("skipped");
     expect(pelican.servers.get("srv1")!.powerSignals).toEqual([]);
+  });
+
+  it("installiert eine neu gebaute JAR mit gleicher Version und Größe", async () => {
+    const build = async (value: string): Promise<JarPackage> => {
+      const data = await makeZip({ "plugin.yml": 'name: Demo\nversion: "1.0"\n', "value.txt": value });
+      return { meta: (await readPluginMeta(data))!, fileName: "Demo-1.0.jar", data };
+    };
+    const [first, second] = [await build("1"), await build("2")];
+    expect(second.data.length).toBe(first.data.length);
+    const quietly = { restart: false, trigger: "manual" } as const;
+    await deployToServers([await server()], [first], quietly);
+    const [result] = await deployToServers([await server()], [second], quietly);
+    expect(result.outcomes[0].status).toBe("success");
+    expect(pelican.servers.get("srv1")!.files.get("/plugins/Demo-1.0.jar")!.data).toEqual(second.data);
   });
 
   it.each(["upload", "truncate-upload", "rename", "silent-rename"] as const)(
@@ -518,6 +532,13 @@ describe.skipIf(!databaseUrl)("Deploy, Rollback und Updates", () => {
         },
       });
       expect(await getJob(id)).toMatchObject({ status: "error", error: expect.stringContaining("Zeitlimit") });
+    });
+
+    it("verwechselt lange Schlüssel mit gleichem Anfang nicht", async () => {
+      const prefix = `update-check:auto:${Array.from({ length: 80 }, (_, index) => index).join(",")}`;
+      expect(await enqueue({ type: "t", title: "T", dedupeKey: `${prefix},900` })).not.toBeNull();
+      expect(await enqueue({ type: "t", title: "T", dedupeKey: `${prefix},901` })).not.toBeNull();
+      expect(await enqueue({ type: "t", title: "T", dedupeKey: `${prefix},901` })).toBeNull();
     });
 
     it("legt wartende Aufgaben nicht doppelt an, laufende blockieren aber keine neue", async () => {
