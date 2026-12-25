@@ -45,7 +45,9 @@ export default function ConfigEditor({ serverId, serverName, path, initial, canC
   const save = () =>
     startTransition(async () => {
       setError(null);
-      const result = await saveConfigFile(serverId, path, content, saved.hash, invalid !== null).catch(() => ({
+      const form = new FormData();
+      form.set("content", new Blob([content]));
+      const result = await saveConfigFile(serverId, path, form, saved.hash, invalid !== null).catch(() => ({
         error: "Das Panel ist nicht erreichbar. Ob gespeichert wurde, siehst du nach dem Neuladen.",
       }));
       if ("invalid" in result) return setInvalid(result.invalid);

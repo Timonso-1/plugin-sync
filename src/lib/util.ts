@@ -51,6 +51,12 @@ export function safeJarName(value: string): string | null {
   return /^[^\x00-\x1f]{1,200}\.jar$/i.test(name) && !name.startsWith(".") ? name : null;
 }
 
+/** Plugin-Ordner aus einem Formular. null für den Hauptordner und alles, was aus Punkten dorthin führt. */
+export function parsePluginDir(value: string): string | null {
+  const directory = `/${value || "plugins"}`.replace(/\/+/g, "/").replace(/(.)\/$/, "$1");
+  return directory === "/" || directory.split("/").some((part) => part === "." || part === "..") ? null : directory;
+}
+
 /** Gibt "HH:MM" zurück, null bei leerer Eingabe und undefined bei ungültiger. */
 export function parseTime(value: string): string | null | undefined {
   if (!value.trim()) return null;

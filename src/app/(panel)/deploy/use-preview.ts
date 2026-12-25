@@ -15,6 +15,13 @@ interface Loaded {
 
 const NONE: ServerPreview[] = [];
 
+/** crypto.subtle gibt es nur über https und auf localhost. */
+async function sha512(file: File): Promise<string | undefined> {
+  if (!globalThis.crypto?.subtle) return undefined;
+  const digest = await crypto.subtle.digest("SHA-512", await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /** Liest die JARs im Browser und fragt für jeden gewählten Server ab, was ein Upload dort ändern würde. */
 export function usePreview(files: File[], selected: Set<number>) {
   const [metas, setMetas] = useState<Read>(new Map());
@@ -50,7 +57,11 @@ export function usePreview(files: File[], selected: Set<number>) {
     let current = true;
     // Kurz warten, falls gleich noch ein Server angeklickt wird
     const timer = setTimeout(async () => {
-      const jars = files.map((file) => ({ meta: metas.get(file)!, fileName: file.name, size: file.size }));
+      // Nacheinander, große JARs liegen dabei komplett im Speicher
+      const jars = [];
+      for (const file of files) {
+        jars.push({ meta: metas.get(file)!, fileName: file.name, size: file.size, sha512: await sha512(file).catch(() => undefined) });
+      }
       const result = await previewDeploy(missing, jars).catch(() => ({ error: "Die Prüfung ist nicht erreichbar." }));
       if (!current) return;
       const servers = new Map(known?.servers);
